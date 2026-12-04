@@ -1,0 +1,209 @@
+/**
+ * A ClientBoost agent-API adatbekérésének (intake) leképezése.
+ *
+ * Forrás: a ClientBoost mezőszintű szerződése (2026-11-27, a master b22813210 kódjából kiolvasva),
+ * kiegészítve 2026-11-28-án a `members[]` / `beneficialOwners[]` elhatárolással.
+ *
+ * Ez a modul SZÁNDÉKOSAN tiszta: nem hív hálózatot és nem olvas állapotot, csak alakít. Így a
+ * leképezés - ahol a hibák jogi következménnyel járnak - maradéktalanul tesztelhető. A hálózati
+ * rész a `clientboost-api.ts`-ben van.
+ *
+ * ⛔ A két tömb NEM ugyanaz, és ez a leggyakoribb hiba:
+ * - `company.members[]`: a cég MINDEN tagja, a jogi személy tag is, a saját nevén.
+ * - `beneficialOwners[]`: CSAK természetes személyek, a láncon át feloldva. Jogi személy tag ide
+ *   nem kerül - a mögötte álló ember kerül, `INDIRECT_OWNERSHIP` jogcímmel.
+ */
+
+/** A ClientBoost tényleges tulajdonosi jogcímei. */
+export type IntakeInterestType =
+  | "DIRECT_OWNERSHIP"
+  | "INDIRECT_OWNERSHIP"
+  | "VOTING_RIGHT"
+  | "OTHER_CONTROL"
+  | "DECISIVE_INFLUENCE"
+  | "SENIOR_OFFICER";
+
+/** Egy tényleges tulajdonos, ahogy a hívó összeállítja (a lánc már feloldva). */
+export type IntakeBeneficialOwner = {
+  name: string;
+  /** A láncon átszámolt, effektív arány. `null`, ha nem állapítható meg. */
+  effectiveShare: number | null;
+  /** Igaz, ha a láncon keresztül jutottunk el hozzá. */
+  indirect: boolean;
+  /** A SZEMÉLYES adatai, ha megvannak. A lánc végén álló embernél ma csak a neve van. */
+  natural?: { birthName?: string; nationality?: string; birthPlace?: string; birthDate?: string; address?: string };
+  /** A PEP-válasza. Hiányában a beküldés elhasal (INTAKE_INCOMPLETE) - ez Pmt.-kötelezettség. */
+  pep?: { isPep?: boolean; isPepRelative?: boolean; isPepAssociate?: boolean; pepDetails?: string };
+  /** Felülírja a jogcímet: 25% alatti meghatározó befolyás vagy vezető tisztségviselő esetén. */
+  interestTypeOverride?: IntakeInterestType;
+};
+
+export type IntakeInput = {
+  /** A cég teljes neve, a cégformával együtt (buildDocxData CEG_TELJES_NEV). */
+  companyFullName: string;
+  company: { isNew?: boolean; taxNumber?: string; mainActivity?: string };
+  /** A székhely, amit nyújtunk - egy sorban, pl. "1064 Budapest, Izabella utca 68/b.". */
+  seat: string;
+  contact: { fullName?: string; email?: string; phone?: string };
+  /** MINDEN tag, a jogi személy is. */
+  members: { name: string; ownershipPercentage?: number | null; isManagingDirector: boolean }[];
+  beneficialOwners: IntakeBeneficialOwner[];
+  representative: { fullName?: string; idType?: string; idNumber?: string };
+  locale?: string;
+};
+
+/** A hossz-korlátok a szerződésből. A szerver 400-at ad, de az üzenet nem tükrözi vissza az értéket. */
+const KORLAT = {
+  name: 255,
+  taxNumber: 32,
+  mainActivity: 255,
+  email: 254,
+  phone: 40,
+  residence: 500,
+  zip: 10,
+  city: 100,
+  line: 200,
+  pepDetails: 2000,
+  documentNumber: 100,
+} as const;
+
+/** Egy magyar cím szétszedése irányítószámra, településre és a maradékra. */
+export function splitAddress(cim: string): { zip?: string; city?: string; line?: string } {
+  const t = (cim || "").trim();
+  if (!t) return {};
+  const m = t.match(/^(\d{4})\s+([^,]+?)\s*,\s*(.+)$/);
+  if (!m) return { line: t.slice(0, KORLAT.line) };
+  return { zip: m[1], city: m[2].trim().slice(0, KORLAT.city), line: m[3].trim().slice(0, KORLAT.line) };
+}
+
+/** A wizard okmánytípusa a ClientBoost enumjára. Ismeretlennél OTHER, mert a hiány is adat. */
+export function documentTypeOf(idType?: string): "ID_CARD" | "PASSPORT" | "DRIVING_LICENCE" | "RESIDENCE_PERMIT" | "OTHER" {
+  switch (idType) {
+    case "personal_id":
+      return "ID_CARD";
+    case "passport":
+      return "PASSPORT";
+    case "drivers_license":
+      return "DRIVING_LICENCE";
+    default:
+      return "OTHER";
+  }
+}
+
+/**
+ * A jogcím. A felülírás erősebb: a 25% alatti meghatározó befolyás és a vezető tisztségviselő
+ * nem a láncból következik.
+ *
+ * ⚠ A `SENIOR_OFFICER` a VÉGSŐ tartalék. Ha a lánc feloldható, az `INDIRECT_OWNERSHIP` a helyes -
+ * a `SENIOR_OFFICER` ott rögzített HAMIS adat lenne a ClientBoost oldalán.
+ */
+export function interestTypeOf(b: IntakeBeneficialOwner): IntakeInterestType {
+  if (b.interestTypeOverride) return b.interestTypeOverride;
+  return b.indirect ? "INDIRECT_OWNERSHIP" : "DIRECT_OWNERSHIP";
+}
+
+/** Igaz, ha a három PEP-kérdésre van kifejezett válasz. A hiány NEM "nem PEP". */
+export function pepAnswered(pep?: IntakeBeneficialOwner["pep"]): boolean {
+  return typeof pep?.isPep === "boolean" && typeof pep?.isPepRelative === "boolean" && typeof pep?.isPepAssociate === "boolean";
+}
+
+const vag = (ertek: string | undefined, max: number): string | undefined => {
+  const t = (ertek || "").trim();
+  return t ? t.slice(0, max) : undefined;
+};
+
+/** A beküldéshez hiányzó dolgok, emberi szóval. A létrehozás ezektől még lefut. */
+export type IntakeProblem = { field: string; message: string };
+
+/**
+ * A `POST /agent-api/intake` törzse, és ami a BEKÜLDÉSHEZ még hiányzik.
+ *
+ * A létrehozáskor minden mező opcionális - a teljességet a beküldés ellenőrzi (INTAKE_INCOMPLETE).
+ * Ezért a hiányokat nem elhallgatjuk és nem pótoljuk kitalált értékkel, hanem visszaadjuk.
+ */
+export function buildIntakePayload(input: IntakeInput): {
+  payload: Record<string, unknown>;
+  problems: IntakeProblem[];
+} {
+  const problems: IntakeProblem[] = [];
+
+  const beneficialOwners = input.beneficialOwners.map((b, i) => {
+    const hely = `${i + 1}. tényleges tulajdonos (${b.name || "névtelen"})`;
+    if (!b.name.trim()) problems.push({ field: hely, message: "nincs megadva a neve" });
+    if (!pepAnswered(b.pep)) {
+      problems.push({ field: hely, message: "nincs kifejezett PEP-válasza - a beküldés enélkül elhasal (INTAKE_INCOMPLETE)" });
+    }
+    if (!b.natural?.birthDate) problems.push({ field: hely, message: "nincs születési ideje" });
+    if (!b.natural?.address) problems.push({ field: hely, message: "nincs lakcíme" });
+
+    const erintett = Boolean(b.pep?.isPep || b.pep?.isPepRelative || b.pep?.isPepAssociate);
+    return dropUres({
+      name: vag(b.name, KORLAT.name),
+      birthName: vag(b.natural?.birthName, KORLAT.name),
+      nationality: vag(b.natural?.nationality, KORLAT.name),
+      birthPlace: vag(b.natural?.birthPlace, KORLAT.name),
+      birthDate: vag(b.natural?.birthDate, 32),
+      residence: vag(b.natural?.address, KORLAT.residence),
+      interestType: interestTypeOf(b),
+      ownershipPercentage: b.effectiveShare === null ? undefined : b.effectiveShare,
+      // Csak kifejezett válasz megy át. A hiányzó mezőt a szerver sem fordítja "nem PEP"-re.
+      isPep: pepAnswered(b.pep) ? erintett : undefined,
+      pepDetails: vag(b.pep?.pepDetails, KORLAT.pepDetails),
+    });
+  });
+
+  if (beneficialOwners.length === 0) {
+    problems.push({ field: "beneficialOwners", message: "egyetlen tényleges tulajdonost sem azonosítottunk" });
+  }
+
+  // Az eljáró személy: ha ő maga is tényleges tulajdonos, a két helyet az indexe köti össze.
+  const kepviseloNev = (input.representative.fullName || "").trim();
+  const sajatIndex = beneficialOwners.findIndex((b) => (b.name as string) === kepviseloNev);
+
+  const payload: Record<string, unknown> = {
+    data: dropUres({
+      company: dropUres({
+        kind: input.company.isNew ? "FORMING" : "EXISTING",
+        name: vag(input.companyFullName, KORLAT.name),
+        taxNumber: vag(input.company.taxNumber, KORLAT.taxNumber),
+        mainActivity: vag(input.company.mainActivity, KORLAT.mainActivity),
+        seat: ures(splitAddress(input.seat)) ? undefined : splitAddress(input.seat),
+        members: input.members.map((m) =>
+          dropUres({
+            name: vag(m.name, KORLAT.name),
+            ownershipPercentage: m.ownershipPercentage ?? undefined,
+            isManagingDirector: m.isManagingDirector,
+          }),
+        ),
+      }),
+      contact: dropUres({
+        name: vag(input.contact.fullName, KORLAT.name),
+        email: vag(input.contact.email, KORLAT.email),
+        phone: vag(input.contact.phone, KORLAT.phone),
+      }),
+      beneficialOwners,
+      actingPerson: dropUres({
+        beneficialOwnerIndex: sajatIndex >= 0 ? sajatIndex : undefined,
+        name: vag(kepviseloNev, KORLAT.name),
+        title: "LEGAL_REPRESENTATIVE",
+        documentType: documentTypeOf(input.representative.idType),
+        documentNumber: vag(input.representative.idNumber, KORLAT.documentNumber),
+      }),
+    }),
+  };
+  if (input.locale) payload.locale = input.locale.slice(0, 5);
+
+  if (!kepviseloNev) problems.push({ field: "actingPerson", message: "nincs megadva az eljáró személy neve" });
+  if (input.members.length === 0) problems.push({ field: "company.members", message: "egyetlen tagot sem adtunk meg" });
+
+  return { payload, problems };
+}
+
+/** `undefined` értékű kulcsok nélkül: a szerver a hiányt és az üres sztringet nem egyformán kezeli. */
+function dropUres<T extends Record<string, unknown>>(o: T): T {
+  const ki: Record<string, unknown> = {};
+  for (const [k, v] of Object.entries(o)) if (v !== undefined) ki[k] = v;
+  return ki as T;
+}
+
+const ures = (o: Record<string, unknown>) => Object.keys(dropUres(o)).length === 0;
