@@ -8,7 +8,13 @@ import { Button } from "@/components/ui/button";
 import { firebaseAuth } from "@/lib/firebase-auth";
 import { firestoreDb } from "@/lib/firebase";
 import { buildIntakePayload, intakeInputFromContract, interestTypeOf, type IntakeProblem } from "@/lib/clientboost-intake";
-import { handoverAcceptance, handoverFilePlan, idempotencyKeyFor, type HandoverFile } from "@/lib/clientboost-handover";
+import {
+  handoverAcceptance,
+  handoverFilePlan,
+  idempotencyKeyFor,
+  shareRoundingWarnings,
+  type HandoverFile,
+} from "@/lib/clientboost-handover";
 import type { ContractData } from "@/lib/contract-types";
 
 /**
@@ -60,7 +66,13 @@ function tervez(contract: ContractData & { id: string }): Terv {
 
   return {
     payload,
-    problems: [...osszeallitasi, ...torzsProblemak, ...fajlProblemak, ...elfogadasProblemak],
+    problems: [
+      ...osszeallitasi,
+      ...torzsProblemak,
+      ...fajlProblemak,
+      ...elfogadasProblemak,
+      ...shareRoundingWarnings(input.beneficialOwners),
+    ],
     files,
     acceptance,
     idempotencyKey: idempotencyKeyFor(contract.id, payload),

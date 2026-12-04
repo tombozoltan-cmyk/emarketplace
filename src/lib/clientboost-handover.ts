@@ -192,3 +192,44 @@ export function idempotencyKeyFor(contractId: string, payload: unknown): string 
   const azonosito = (contractId || "").trim().replace(/[^A-Za-z0-9._:-]/g, "") || "nincs-azonosito";
   return `em-${azonosito}-${payloadFingerprint(payload)}`.slice(0, 128);
 }
+
+/* ------------------------------------------------------------------------------------------------
+ * IDEIGLENES: a fogadó oldal kerekítése
+ * ---------------------------------------------------------------------------------------------- */
+
+/**
+ * ⚠ A ClientBoost a JÓVÁHAGYÁSKOR egészre kerekíti a részesedést.
+ *
+ * Mérve a ClientBoost oldalán, 2026-12-04-én (`customer-intake-approval.service.ts`, `Math.round`,
+ * és az `owner.entity.ts` `int` oszlopa). A bekérés maga a tört arányt hibátlanul elfogadja és
+ * visszaadja - a veszteség ott keletkezik, ahol a bekérésből ügyfél lesz. Tehát 27,5% a másik
+ * rendszer ügyfél-rekordjában 28% lesz.
+ *
+ * Miért számít nekünk külön: nálunk a tört arány NEM ritkaság, hanem a fő eset. A Ptk. 8:2. § (4)
+ * szerinti effektív arány a láncon átszámolt érték, és ez rendszeresen tört szám.
+ *
+ * ⛔ Ezt NEM mi javítjuk, és NEM kerekítünk előre: a mi oldalunkon a pontos arány a helyes adat, és
+ * egy előre kerekített érték ugyanazt a hibát rögzítené, csak nálunk is. Amit tehetünk: szólunk az
+ * ügyintézőnek, hogy a jóváhagyás után helyesbíteni kell.
+ *
+ * A ClientBoost javítása (DECIMAL migráció + a kerekítés kivétele) 2026-12-18-ra ígért.
+ * ⚙ AMIKOR A JAVÍTÁS ÉLESBEN VAN, ezt a kapcsolót kell hamisra állítani - a dátum magától nem
+ * kapcsolja ki, mert ha a javítás csúszik, a néma elhallgatás rosszabb lenne, mint a felesleges szó.
+ */
+export const CLIENTBOOST_ROUNDS_SHARES = true;
+
+/** A tört arányú tulajdonosok, akiknél a jóváhagyás után helyesbíteni kell. */
+export function shareRoundingWarnings(
+  beneficialOwners: { name: string; effectiveShare: number | null }[],
+): IntakeProblem[] {
+  if (!CLIENTBOOST_ROUNDS_SHARES) return [];
+  return beneficialOwners
+    .filter((b) => b.effectiveShare !== null && !Number.isInteger(b.effectiveShare))
+    .map((b) => ({
+      field: b.name || "tényleges tulajdonos",
+      message:
+        `az aránya ${String(b.effectiveShare).replace(".", ",")}%, a smartszékhely viszont a jóváhagyáskor ` +
+        `egészre kerekít (${Math.round(b.effectiveShare as number)}%). A bekérésben a pontos érték marad; ` +
+        "a jóváhagyás után ott kézzel kell helyesbíteni. (A javításuk 2026-12-18-ra ígért.)",
+    }));
+}
