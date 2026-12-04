@@ -205,13 +205,16 @@ test("a modul nem naplóz: a kérés törzse és a kulcs nem kerülhet a naplób
 
 test("az adat-átadó hívások még nincsenek benne - a mezőszintű leírásra várnak", () => {
   // BOTLASZTÓ. Amikor ez elbukik, valaki adat-átadó hívást tett a kliensbe.
-  // Ilyenkor ELŐBB az apphosting.yaml CLIENTBOOST_API_URL értékét kell a PROD
-  // hosztra (https://backend.smartszekhely.hu) cserélni, és éles kulcsot tenni
-  // a CLIENTBOOST_API_KEY titokba. A 2026-11-27-i kulcs QA-ra szól: amíg az áll
-  // ott, az ügyfél-átvilágítási adat a teszt-környezetbe menne.
+  //
+  // A hoszt és a kulcs 2026-12-04 óta ÉLES, tehát a régi ok (a teszt-környezetbe
+  // menne az adat) megszűnt. Ami megmaradt: az intake-hívás valódi ügyfél-adatot -
+  // nevet, lakcímet, okmányadatot - küld ki a rendszerből, ezért nem csúszhat be
+  // észrevétlenül. Mielőtt bekerül, kell hozzá a mezőszintű leképezés átnézése
+  // (members[] kontra beneficialOwners[], INDIRECT_OWNERSHIP jogcím), és a
+  // kötelező Idempotency-Key minden létrehozásnál.
   assert.doesNotMatch(
     FORRAS,
     /\/agent-api\/intake/,
-    "adat-átadó hívás került a kliensbe: előbb PROD hosztra és éles kulcsra kell váltani (lásd apphosting.yaml)",
+    "adat-átadó hívás került a kliensbe: ez valódi ügyfél-adatot küld ki, ezért külön átnézés kell hozzá (lásd apphosting.yaml és a ClientBoost mezőszintű szerződését)",
   );
 });

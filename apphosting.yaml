@@ -84,13 +84,14 @@ env:
     secret: CLIENTBOOST_API_KEY
     availability:
       - RUNTIME
-  # ⚠ EZ A QA-HOSZT. A 2026-11-27-én kiállított kulcs a QA-ra érvényes (mérve: a QA
-  # whoami 200-at ad, a PROD nem). Amíg itt QA áll, ügyfél-átvilágítási adat NEM
-  # mehet át - az a teszt-környezetbe kerülne. PROD-hoszt:
-  # https://backend.smartszekhely.hu, ahhoz külön, éles kulcs kell.
-  # A tests/clientboost-api.test.mjs botlasztója addig őrzi, amíg adat-átadó hívás
-  # nincs a kliensben.
+  # ÉLES HOSZT (2026-12-04). A ClientBoost agent-API kikerült PRODra - mérve: a
+  # whoami ott 401-et ad rendes hibatörzzsel, korábban 404-et, vagyis a végpont
+  # nem is létezett. A titok ezzel egy időben kapta meg az éles kulcsot.
+  # QA-hoszt, ha vissza kell térni rá: https://backend-qa-dot-clientboost.ew.r.appspot.com
+  # ⚠ Ettől még ügyfél-átvilágítási adat NEM megy át: a kliens adat-átadó hívást nem
+  # tartalmaz, és a tests/clientboost-api.test.mjs botlasztója elbukik, ha valaki
+  # beteszi. Az intake-hívások megírása külön lépés, saját átnézéssel.
   - variable: CLIENTBOOST_API_URL
-    value: "https://backend-qa-dot-clientboost.ew.r.appspot.com"
+    value: "https://backend.smartszekhely.hu"
     availability:
       - RUNTIME
