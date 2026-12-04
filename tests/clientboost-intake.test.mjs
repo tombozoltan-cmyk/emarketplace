@@ -439,3 +439,63 @@ describe("amit a másik rendszer összevetése miatt küldünk", () => {
     assert.equal("registryMismatchNote" in payload.data.company, false);
   });
 });
+
+describe("a lánc végén álló tulajdonos adata eljut a bekérésbe", () => {
+  const lancSzemely = {
+    birthName: "Mögöttes Mária",
+    nationality: "nemet",
+    birthPlace: "Berlin",
+    birthDate: "1975-04-11",
+    motherName: "Teszt Anna",
+    address: "10115 Berlin, Minta utca 3.",
+  };
+
+  const lancos = (natural) =>
+    beadvany({
+      owners: [
+        {
+          type: "legal",
+          ownershipPercent: 100,
+          legal: {
+            companyName: "Anya Holding Kft.",
+            owners: [{ type: "natural", ownershipPercent: 60, name: "Mögöttes Mária", natural, pep: NEM }],
+          },
+        },
+      ],
+      representative: szemelyAdat("Ügyvezető Ödön"),
+    });
+
+  it("a lánc csomópontjában megadott adat átmegy, és nincs több hiány", () => {
+    const { input, problems } = intakeInputFromContract(lancos(lancSzemely));
+    assert.deepEqual(problems, []);
+
+    const { payload, problems: torzsProblemak } = buildIntakePayload(input);
+    const tt = payload.data.beneficialOwners[0];
+    assert.equal(tt.name, "Mögöttes Mária");
+    assert.equal(tt.birthDate, "1975-04-11");
+    assert.equal(tt.birthPlace, "Berlin");
+    assert.equal(tt.residence, "10115 Berlin, Minta utca 3.");
+    assert.equal(tt.nationality, "Német");
+    assert.equal(tt.interestType, "INDIRECT_OWNERSHIP");
+    assert.equal(tt.ownershipPercentage, 100);
+    assert.equal(tt.isPep, false);
+    // Enélkül a beküldés INTAKE_INCOMPLETE-et adott volna, és a bekérés piszkozat maradt volna.
+    assert.deepEqual(torzsProblemak, []);
+  });
+
+  it("adat nélkül továbbra is pontosan megmondja, mi hiányzik", () => {
+    const { input } = intakeInputFromContract(lancos(undefined));
+    const { problems } = buildIntakePayload(input);
+    const uzenetek = problems.map((p) => p.message).join(" | ");
+    assert.match(uzenetek, /állampolgársága/);
+    assert.match(uzenetek, /születési helye/);
+    assert.match(uzenetek, /születési ideje/);
+    assert.match(uzenetek, /lakcíme/);
+  });
+
+  it("a közvetlen tag adatát NEM a láncból veszi", () => {
+    const { input } = intakeInputFromContract(beadvany());
+    assert.equal(input.beneficialOwners[0].natural.birthDate, "1980-02-03");
+    assert.equal(input.beneficialOwners[0].indirect, false);
+  });
+});

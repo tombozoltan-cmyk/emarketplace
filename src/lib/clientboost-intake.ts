@@ -18,6 +18,7 @@ import { NATIONALITIES } from "./contract-types.ts";
 import {
   OFFICE_ADDRESS,
   beneficialOwnersOf,
+  chainNodeAt,
   companyFullName,
   pepDeclarationOf,
   type BeneficialOwner,
@@ -369,8 +370,11 @@ export function intakeInputFromContract(contract: IntakeContract): {
   });
 
   const beneficialOwners: IntakeBeneficialOwner[] = tenylegesek.map((b) => {
-    // Közvetlen tagnál megvan a teljes személyes adat; a láncon állónál ma csak a név.
-    const kozvetlenAdat = b.indirect ? undefined : owners[b.ownerNumber - 1]?.natural;
+    // Közvetlen tagnál a saját kártyája, a láncon állónál a lánc-csomópontja hordozza az adatot.
+    // A kettő MÁS helyen van, de ugyanaz a mezőkészlet - a láncon az okmány hiányzik belőle.
+    const kozvetlenAdat = b.indirect
+      ? chainNodeAt({ owners }, b.ownerNumber, b.indexPath)?.natural
+      : owners[b.ownerNumber - 1]?.natural;
     const pep = pepDeclarationOf(contract, declarantOf(b));
     return {
       name: b.name,

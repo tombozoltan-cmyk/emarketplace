@@ -8,12 +8,13 @@ import type {
   WizardStep,
   ServiceType,
   OwnerData,
+  ChainPersonData,
   OwnerChainNode,
   PepDeclaration,
 } from "@/lib/contract-types";
 import { WIZARD_STEPS } from "@/lib/contract-types";
 import { validIdType, withoutIdImages } from "@/lib/id-documents";
-import { pepDeclarantsOf, pepMissingDeclarants, pepDeclarantLabel } from "@/lib/docx-data";
+import { beneficialOwnersOf, chainNodeAt, pepDeclarantsOf, pepMissingDeclarants, pepDeclarantLabel } from "@/lib/docx-data";
 import type { PepDeclarant } from "@/lib/docx-data";
 import { dropUndefined, resolveContact } from "@/lib/contract-submission";
 import type { ServiceSelection } from "@/lib/service-types";
@@ -113,6 +114,26 @@ const validateEmail = (email: string): boolean => {
   return emailRegex.test(email);
 };
 
+/**
+ * Egy elem módosítása a tulajdonosi láncban, az indexek mentén.
+ *
+ * Másolat kell MINDEN szinten, különben a React nem venné észre a változást a beágyazott tömbökben:
+ * a lánc egy helyben módosított eleme ugyanaz az objektum maradna, és a felület nem rajzolódna újra.
+ */
+const irLancba = (
+  lista: OwnerChainNode[] | undefined,
+  ut: number[],
+  modosit: (elem: OwnerChainNode) => OwnerChainNode,
+): OwnerChainNode[] | undefined => {
+  if (!lista || ut.length === 0) return lista;
+  const [elso, ...tovabb] = ut;
+  const elem = lista[elso];
+  if (!elem) return lista;
+  const uj = [...lista];
+  uj[elso] = tovabb.length === 0 ? modosit(elem) : { ...elem, owners: irLancba(elem.owners, tovabb, modosit) };
+  return uj;
+};
+
 const validateStep = (
   step: WizardStep,
   data: ContractData,
@@ -197,6 +218,28 @@ const validateStep = (
           }
         }
       });
+      // A lánc végén álló tényleges tulajdonos azonosítása. Nem kényelmi kérdés: a Pmt. szerint őt
+      // is azonosítani kell, és enélkül a bekérés sem küldhető be a másik rendszerbe. A köztes
+      // szinteken NEM kérdezünk - csak attól, akiből a számítás szerint tényleges tulajdonos lett.
+      beneficialOwnersOf(data.owners).beneficialOwners
+        .filter((b) => b.indirect)
+        .forEach((b) => {
+          const ki = b.name || (t ? "a cégen keresztüli tulajdonos" : "the owner behind the company");
+          const adat = chainNodeAt({ owners: data.owners }, b.ownerNumber, b.indexPath)?.natural;
+          if (!adat?.nationality) {
+            errors.push(t ? `${ki}: állampolgárság megadása kötelező` : `${ki}: nationality is required`);
+          }
+          if (!adat?.birthPlace?.trim()) {
+            errors.push(t ? `${ki}: születési hely megadása kötelező` : `${ki}: place of birth is required`);
+          }
+          if (!adat?.birthDate) {
+            errors.push(t ? `${ki}: születési idő megadása kötelező` : `${ki}: date of birth is required`);
+          }
+          if (!adat?.address?.trim()) {
+            errors.push(t ? `${ki}: lakcím megadása kötelező` : `${ki}: address is required`);
+          }
+        });
+
       if (!data.contact.email.trim()) {
         errors.push(t ? "Email cím kötelező" : "Email is required");
       } else if (!validateEmail(data.contact.email)) {
@@ -306,6 +349,8 @@ export type UseContractWizardReturn = {
   updateRepresentative: (updates: Partial<ContractData["representative"]>) => void;
   updateContact: (updates: Partial<ContractData["contact"]>) => void;
   updatePepDeclaration: (declarant: PepDeclarant, updates: Partial<PepDeclaration>) => void;
+  /** A lánc végén álló tényleges tulajdonos adatai, az útvonala mentén visszaírva. */
+  updateChainOwnerData: (ownerNumber: number, indexPath: number[], updates: Partial<ChainPersonData>) => void;
   updateDecisiveInfluence: (updates: Partial<NonNullable<ContractData["decisiveInfluence"]>>) => void;
   updateDocuments: (updates: Partial<ContractData["uploadedDocuments"]>) => void;
   updateDocumentPaths: (updates: Partial<ContractDocumentPaths>) => void;
@@ -500,6 +545,26 @@ export function useContractWizard(
     []
   );
 
+  const updateChainOwnerData = useCallback(
+    (ownerNumber: number, indexPath: number[], updates: Partial<ChainPersonData>) => {
+      setData((prev) => {
+        const owners = [...prev.owners];
+        const index = ownerNumber - 1;
+        const legal = owners[index]?.legal;
+        if (!legal) return prev;
+        owners[index] = {
+          ...owners[index],
+          legal: {
+            ...legal,
+            owners: irLancba(legal.owners, indexPath, (elem) => ({ ...elem, natural: { ...elem.natural, ...updates } })),
+          },
+        };
+        return { ...prev, owners };
+      });
+    },
+    []
+  );
+
   const updatePepDeclaration = useCallback(
     (declarant: PepDeclarant, updates: Partial<PepDeclaration>) => {
       setData((prev) => {
@@ -515,23 +580,15 @@ export function useContractWizard(
           return { ...prev, owners };
         }
 
-        // Lánc: az indexek mentén másoljuk le az utat a módosított elemig. Másolat kell minden
-        // szinten, különben a React nem venné észre a változást a beágyazott tömbökben.
-        const irLancba = (lista: OwnerChainNode[] | undefined, ut: number[]): OwnerChainNode[] | undefined => {
-          if (!lista || ut.length === 0) return lista;
-          const [elso, ...tovabb] = ut;
-          const elem = lista[elso];
-          if (!elem) return lista;
-          const uj = [...lista];
-          uj[elso] =
-            tovabb.length === 0
-              ? { ...elem, pep: { ...elem.pep, ...updates } }
-              : { ...elem, owners: irLancba(elem.owners, tovabb) };
-          return uj;
-        };
         const legal = owners[index].legal;
         if (!legal) return prev;
-        owners[index] = { ...owners[index], legal: { ...legal, owners: irLancba(legal.owners, declarant.indexPath) } };
+        owners[index] = {
+          ...owners[index],
+          legal: {
+            ...legal,
+            owners: irLancba(legal.owners, declarant.indexPath, (elem) => ({ ...elem, pep: { ...elem.pep, ...updates } })),
+          },
+        };
         return { ...prev, owners };
       });
     },
@@ -672,6 +729,7 @@ export function useContractWizard(
     updateRepresentative,
     updateContact,
     updatePepDeclaration,
+    updateChainOwnerData,
     updateDecisiveInfluence,
     updateDocuments,
     updateDocumentPaths,

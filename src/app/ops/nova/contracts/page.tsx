@@ -62,7 +62,13 @@ import { idTypeLabel, uploadedDocumentLabel } from "@/lib/id-documents";
 import { CATEGORY_PEP, pickOwnerTemplate, planDownloads, type DownloadItem, type DownloadKind } from "@/lib/docx-selection";
 import { ClientBoostHandoverPanel } from "@/components/admin/ClientBoostHandoverPanel";
 import { OwnerChainEditor, OwnerChainSummary } from "@/components/owner-chain/OwnerChainEditor";
-import { PROVIDER_NAME, beneficialOwnersOf, buildDocxData, chainPepNotes, decisiveInfluenceNote, pepDeclarationOf, pepFlagOf, deliveryContractWarning, docxContractProblem, ownerDataAliases, packageDocuments, pepOwnersOf } from "@/lib/docx-data";
+import { PROVIDER_NAME, beneficialOwnersOf, buildDocxData, chainNodeAt, chainOwnerAliases, chainPepNotes, decisiveInfluenceNote, pepDeclarationOf, pepFlagOf, deliveryContractWarning, docxContractProblem, ownerDataAliases, packageDocuments, pepOwnersOf } from "@/lib/docx-data";
+
+/** Az állampolgárság-kód kiírása. Egy helyen, mert a lánc végén álló tulajdonos irata is ezt kéri. */
+const docxHelpers = {
+  nationalityLabel: (value: string) => NATIONALITIES.find((n) => n.value === value)?.label.hu ?? value,
+  nationalityLabelEn: (value: string) => NATIONALITIES.find((n) => n.value === value)?.label.en ?? value,
+};
 
 const FUNCTIONS_BASE_URL = process.env.NEXT_PUBLIC_FUNCTIONS_URL || "https://us-central1-emarketplace-8aab1.cloudfunctions.net";
 
@@ -576,9 +582,7 @@ export default function ContractsPage() {
     });
     // the tags of the new templates (and the corrected values of the old ones: the address of the seat, the nationality as a name, the legal form once)
     // come from src/lib/docx-data.ts and win over the old values
-    const nationalityLabel = (value: string) => NATIONALITIES.find((n) => n.value === value)?.label.hu ?? value;
-    const nationalityLabelEn = (value: string) => NATIONALITIES.find((n) => n.value === value)?.label.en ?? value;
-    Object.assign(data, buildDocxData(contract, { nationalityLabel, nationalityLabelEn }));
+    Object.assign(data, buildDocxData(contract, docxHelpers));
     return data;
   };
 
@@ -673,7 +677,17 @@ export default function ContractsPage() {
         const valasz = pepDeclarationOf(selectedContract, { kind: "chain", ownerNumber: tt.ownerNumber, indexPath: tt.indexPath, name: tt.name });
         if (!valasz) continue; // válasz nélkül nem készítünk nyilatkozatot - a figyelmeztetés már szólt róla
         if (downloaded > 0) await new Promise((r) => setTimeout(r, 500));
-        const lancAdat = { ...ownerDataAliases(data, tt.ownerNumber), TULAJDONOS_NEV: tt.name, TULAJDONOS_PEP: pepFlagOf(valasz) };
+        // A láncon álló embernek nincs sorszáma a beadványban: az adatai a lánc csomópontjában
+        // ülnek. Enélkül a mögötte álló jogi személy üres személyes mezőit kapta volna az irat.
+        const lancSzemely = chainNodeAt(selectedContract, tt.ownerNumber, tt.indexPath)?.natural;
+        const lancAdat = chainOwnerAliases(
+          data,
+          tt,
+          lancSzemely,
+          valasz,
+          docxHelpers,
+          selectedContract.owners?.[tt.ownerNumber - 1]?.legal?.companyName,
+        );
         const nevResz = (tt.name || "tenyleges_tulajdonos").replace(/\s+/g, "_").replace(/[^a-zA-Z0-9_áéíóöőúüűÁÉÍÓÖŐÚÜŰ]/g, "");
         await generateSingleDocx(pepSablon.template, lancAdat, `pep_nyilatkozat_${nevResz}_${new Date().toISOString().slice(0, 10)}.docx`);
         downloaded++;

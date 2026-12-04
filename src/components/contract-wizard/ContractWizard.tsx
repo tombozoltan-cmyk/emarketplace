@@ -143,6 +143,7 @@ export function ContractWizard({ language = "hu" }: ContractWizardProps) {
             onAddOwner={wizard.addOwner}
             onRemoveOwner={wizard.removeOwner}
             onSetOwnerCount={wizard.setOwnerCount}
+            onChainOwnerDataChange={wizard.updateChainOwnerData}
             language={wizard.language}
           />
         );

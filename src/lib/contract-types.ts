@@ -68,6 +68,23 @@ export type LegalEntityData = {
 };
 
 /**
+ * A lánc végén álló tényleges tulajdonos személyes adatai.
+ *
+ * Szándékosan SZŰKEBB a `NaturalPersonData`-nál: okmánytípust és okmányszámot itt nem kérünk. Az
+ * okmánymásolat a tényleges tulajdonosnál külön kérdés (PEI kitöltési útmutató), és a bekérés
+ * beküldéséhez sem kell - a kérdezett mezők viszont kötelezőek hozzá.
+ */
+export type ChainPersonData = {
+  birthName?: string;
+  nationality?: string;
+  birthPlace?: string;
+  /** YYYY-MM-DD */
+  birthDate?: string;
+  motherName?: string;
+  address?: string;
+};
+
+/**
  * Egy elem a tulajdonosi láncban. Szándékosan sovány: a köztes szintekhez csak név, arány és
  * típus kell. Teljes személyes adat csak attól, akiből végül tényleges tulajdonos lesz.
  */
@@ -77,6 +94,16 @@ export type OwnerChainNode = {
   name: string;
   listed?: boolean;
   owners?: OwnerChainNode[];
+  /**
+   * A lánc végén álló SZEMÉLY adatai - csak attól kérjük be, akiből a számítás szerint tényleges
+   * tulajdonos lett. A köztes szinteken szándékosan nem kérdezünk: ott a név, az arány és a típus
+   * elég, és ez teszi az űrlapot elviselhetővé.
+   *
+   * Miért kell egyáltalán: a Pmt. szerint a tényleges tulajdonost azonosítani kell, és a
+   * ClientBoost-bekérés sem küldhető be enélkül (hiányzó születési hely, idő, állampolgárság vagy
+   * lakcím esetén INTAKE_INCOMPLETE). Enélkül minden ilyen beadvány kézi utómunkát hagyna.
+   */
+  natural?: ChainPersonData;
   /**
    * Ennek a személynek a SAJÁT PEP-nyilatkozata, ha a láncon át ő lett tényleges tulajdonos.
    * A nyilatkozat személyenként szól, és a lánc végén álló embert is meg kell kérdezni -

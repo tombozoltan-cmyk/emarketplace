@@ -1,7 +1,16 @@
 import assert from "node:assert/strict";
 import { describe, it } from "node:test";
 
-import { MAX_OWNER_CHAIN_DEPTH, PEP_MIN_SHARE, beneficialOwnersOf } from "../src/lib/docx-data.ts";
+import {
+  MAX_OWNER_CHAIN_DEPTH,
+  PEP_MIN_SHARE,
+  beneficialOwnersOf,
+  chainNodeAt,
+  chainOwnerAliases,
+} from "../src/lib/docx-data.ts";
+
+/** Az állampolgárság-kód kiírása, ahogy az irodai felület adja át. */
+const HELPERS = { nationalityLabel: (v) => ({ magyar: "Magyar", nemet: "Német" })[v] ?? v };
 
 // A Pmt. szerint tényleges tulajdonos az a természetes személy, aki közvetlenül VAGY a
 // tulajdonosi láncon keresztül végül eléri a 25%-ot. Minden adat kitalált.
@@ -322,5 +331,83 @@ describe("a tulajdonosi érdekeltség szövege", () => {
     assert.match(SECTION_II1_NOT_APPLICABLE, /Nem alkalmazandó/);
     assert.match(SECTION_II1_NOT_APPLICABLE, /II\.\/2/);
     assert.match(SECTION_II1_NOT_APPLICABLE, /9\. § \(1b\)/);
+  });
+});
+
+// ---------------------------------------------------------------------------------------------
+// A lánc végén álló tényleges tulajdonos SZEMÉLYES adatai
+// ---------------------------------------------------------------------------------------------
+
+describe("a lánc végén álló tulajdonos adatai", () => {
+  const szemely = {
+    birthName: "Mögöttes Mária",
+    nationality: "nemet",
+    birthPlace: "Berlin",
+    birthDate: "1975-04-11",
+    motherName: "Teszt Anna",
+    address: "10115 Berlin, Minta utca 3.",
+  };
+
+  const lancos = (natural) => ({
+    owners: [
+      {
+        type: "legal",
+        ownershipPercent: 100,
+        legal: {
+          companyName: "Anya Holding Kft.",
+          owners: [{ type: "natural", ownershipPercent: 60, name: "Mögöttes Mária", natural, pep: NEM }],
+        },
+      },
+    ],
+    representative: { fullName: "Ügyvezető Ödön" },
+  });
+
+  it("a lánc csomópontját az útvonala mentén találja meg", () => {
+    const csomopont = chainNodeAt(lancos(szemely), 1, [0]);
+    assert.equal(csomopont.name, "Mögöttes Mária");
+    assert.equal(csomopont.natural.birthPlace, "Berlin");
+  });
+
+  it("nem létező útvonalon nem hasal el", () => {
+    assert.equal(chainNodeAt(lancos(szemely), 1, [5]), undefined);
+    assert.equal(chainNodeAt(lancos(szemely), 9, [0]), undefined);
+  });
+
+  it("az irat az Ő adatait kapja, nem a mögötte álló cégét", () => {
+    const contract = lancos(szemely);
+    const { beneficialOwners } = beneficialOwnersOf(contract.owners);
+    const tt = beneficialOwners[0];
+    const adat = chainOwnerAliases({ TULAJDONOS_NEV: "régi érték", TULAJDONOS_LAKCIM: "régi cím" }, tt, szemely, NEM, HELPERS, "Anya Holding Kft.");
+
+    assert.equal(adat.TULAJDONOS_NEV, "Mögöttes Mária");
+    assert.equal(adat.TULAJDONOS_LAKCIM, "10115 Berlin, Minta utca 3.");
+    assert.equal(adat.TULAJDONOS_ANYJA_NEVE, "Teszt Anna");
+    // Az állampolgárság kiírva, nem a wizard kódjával.
+    assert.equal(adat.TULAJDONOS_ALLAMPOLGARSAG, "Német");
+    assert.match(adat.TULAJDONOS_SZUL_HELY_IDO, /Berlin/);
+    // Az érdekeltség megmondja, honnan ered a befolyás.
+    assert.match(adat.TULAJDONOS_ERDEKELTSEG, /közvetett, Anya Holding Kft\.-n keresztül/);
+  });
+
+  it("adat nélkül NEM ragad ott egy korábbi tulajdonos értéke", () => {
+    const contract = lancos(undefined);
+    const tt = beneficialOwnersOf(contract.owners).beneficialOwners[0];
+    const adat = chainOwnerAliases(
+      { TULAJDONOS_NEV: "Más Ember", TULAJDONOS_LAKCIM: "1111 Máshol, Más utca 1.", TULAJDONOS_ANYJA_NEVE: "Más Anya" },
+      tt,
+      undefined,
+      NEM,
+      HELPERS,
+    );
+    assert.equal(adat.TULAJDONOS_NEV, "Mögöttes Mária");
+    assert.equal(adat.TULAJDONOS_LAKCIM, "");
+    assert.equal(adat.TULAJDONOS_ANYJA_NEVE, "");
+  });
+
+  it("a sorszámozott tokeneket nem bántja: a közvetlen tagok adata a helyén marad", () => {
+    const tt = beneficialOwnersOf(lancos(szemely).owners).beneficialOwners[0];
+    const adat = chainOwnerAliases({ TULAJDONOS_1_NEV: "Közvetlen Tag", CEG_NEV: "Teszt Kft." }, tt, szemely, NEM, HELPERS);
+    assert.equal(adat.TULAJDONOS_1_NEV, "Közvetlen Tag");
+    assert.equal(adat.CEG_NEV, "Teszt Kft.");
   });
 });
