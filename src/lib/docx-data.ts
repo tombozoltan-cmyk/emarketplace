@@ -135,6 +135,43 @@ export function ownerDataAliases(data: Record<string, string>, ownerNumber: numb
   return result;
 }
 
+/**
+ * A LÁNCON át azonosított tényleges tulajdonos adatai a sorszám nélküli `TULAJDONOS_*` tokenek alatt.
+ *
+ * Miért külön: az `ownerDataAliases` egy KÖZVETLEN tag sorszámozott adatait másolja át. A láncon
+ * álló embernek viszont nincs sorszáma a beadványban - az ő adatai a lánc csomópontjában ülnek.
+ * Enélkül az ő nyilatkozata a mögötte álló JOGI SZEMÉLY (üres) személyes mezőit kapta volna, és az
+ * iraton a név mellett minden más pontozva maradt volna.
+ */
+export function chainOwnerAliases(
+  data: Record<string, string>,
+  beneficialOwner: BeneficialOwner,
+  person: { birthName?: string; nationality?: string; birthPlace?: string; birthDate?: string; motherName?: string; address?: string } | undefined,
+  declaration: PepDeclarationInput | undefined,
+  helpers: DocxDataHelpers,
+  /** A KÖZVETLEN jogi személy tag neve: az irat ezen keresztül mondja meg, honnan ered a befolyás. */
+  kozbensoCeg?: string,
+): Record<string, string> {
+  const p = person || {};
+  const nev = (beneficialOwner.name || "").trim();
+  // Minden sorszám nélküli tulajdonos-token üresre, hogy egy korábbi tag adata ne ragadjon ott.
+  const result: Record<string, string> = { ...data };
+  for (const key of Object.keys(result)) {
+    if (key.startsWith("TULAJDONOS_") && !/^TULAJDONOS_\d/.test(key) && !OWNER_KEYS_NOT_PER_OWNER.includes(key)) result[key] = "";
+  }
+  Object.assign(
+    result,
+    personData("TULAJDONOS", { fullName: nev, birthName: p.birthName, nationality: p.nationality, birthPlace: p.birthPlace, birthDate: p.birthDate }, helpers),
+  );
+  result.TULAJDONOS_NEV = nev;
+  result.TULAJDONOS_LAKCIM = (p.address || "").trim();
+  result.TULAJDONOS_ANYJA_NEVE = (p.motherName || "").trim();
+  result.TULAJDONOS_ARANY = beneficialOwner.effectiveShare === null ? "" : String(beneficialOwner.effectiveShare);
+  result.TULAJDONOS_PEP = pepFlagOf(declaration);
+  result.TULAJDONOS_ERDEKELTSEG = ownershipInterestText(beneficialOwner, kozbensoCeg);
+  return result;
+}
+
 /** The smallest share that makes a member a beneficial owner (Pmt. 3. § 38. a): 25 per cent. */
 export const PEP_MIN_SHARE = 25;
 
@@ -166,6 +203,8 @@ export const MAX_OWNER_CHAIN_DEPTH = 3;
 export type ChainOwner = {
   type?: string;
   pep?: PepDeclarationInput;
+  /** A lánc végén álló ember adatai - csak attól kérjük be, akiből tényleges tulajdonos lett. */
+  natural?: { birthName?: string; nationality?: string; birthPlace?: string; birthDate?: string; motherName?: string; address?: string };
   ownershipPercent?: unknown;
   name?: string;
   /** Szabályozott piacon jegyzett társaság: a Pmt. nem kívánja a láncot tovább követni. */
@@ -476,7 +515,7 @@ export function pepDeclarantsOf(contract: PepContractInput): PepDeclarant[] {
 }
 
 /** A lánc egy elemét címzi meg az indexek mentén. `undefined`, ha az út nem létezik. */
-function chainNodeAt(contract: PepContractInput, ownerNumber: number, indexPath: number[]): ChainOwner | undefined {
+export function chainNodeAt(contract: PepContractInput, ownerNumber: number, indexPath: number[]): ChainOwner | undefined {
   let lista = contract.owners?.[ownerNumber - 1]?.legal?.owners;
   let csomopont: ChainOwner | undefined;
   for (const i of indexPath) {

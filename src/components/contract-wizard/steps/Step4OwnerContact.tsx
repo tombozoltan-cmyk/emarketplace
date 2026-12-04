@@ -16,6 +16,7 @@ import {
 import { NativeSelect } from "@/components/ui/select";
 import { Card, CardContent } from "@/components/ui/card";
 import type {
+  ChainPersonData,
   ContractLanguage,
   OwnerData,
   ContactPersonData,
@@ -27,6 +28,7 @@ import type {
 import { NATIONALITIES } from "@/lib/contract-types";
 import { idTypeLabel, idTypeNote, idTypesFor, validIdType } from "@/lib/id-documents";
 import { OwnerChainEditor } from "@/components/owner-chain/OwnerChainEditor";
+import { ChainOwnerDetails } from "@/components/owner-chain/ChainOwnerDetails";
 
 type Step4OwnerContactProps = {
   owners: OwnerData[];
@@ -36,6 +38,8 @@ type Step4OwnerContactProps = {
   onAddOwner: () => void;
   onRemoveOwner: (index: number) => void;
   onSetOwnerCount: (count: number) => void;
+  /** A lánc végén álló tényleges tulajdonos adatai, az útvonala mentén visszaírva. */
+  onChainOwnerDataChange: (ownerNumber: number, indexPath: number[], updates: Partial<ChainPersonData>) => void;
   language: ContractLanguage;
 };
 
@@ -47,6 +51,7 @@ export function Step4OwnerContact({
   onAddOwner,
   onRemoveOwner,
   onSetOwnerCount,
+  onChainOwnerDataChange,
   language,
 }: Step4OwnerContactProps) {
   const t = language === "hu";
@@ -717,6 +722,10 @@ export function Step4OwnerContact({
 
         {/* TULAJDONOS FORMOK */}
         {owners.map((owner, index) => renderOwnerForm(owner, index))}
+
+        {/* A lánc végén álló tényleges tulajdonos adatai. Csak akkor jelenik meg, ha a megadott
+            lánc alapján tényleg azonosítottunk valakit - a köztes szinteken nem kérdezünk. */}
+        <ChainOwnerDetails owners={owners} onChange={onChainOwnerDataChange} language={language} />
 
         {/* KAPCSOLATTARTÓ SZEKCIÓ */}
         <Card className="border-2 border-[color:var(--border)]">
