@@ -345,3 +345,97 @@ describe("a beadványból az intake bemenete", () => {
     assert.equal("ownershipPercentage" in payload.data.company.members[1], false);
   });
 });
+
+// ---------------------------------------------------------------------------------------------
+// A beküldés követelményei (Karmester, 2026-12-04, a ClientBoost szerver-kódjából)
+// ---------------------------------------------------------------------------------------------
+
+describe("a beküldés követelményei tényleges tulajdonosonként", () => {
+  const hianyos = (natural, extra = {}) => ({
+    name: "Teszt Ember",
+    effectiveShare: 50,
+    indirect: false,
+    natural,
+    pep: NEM,
+    ...extra,
+  });
+
+  it("a hiányzó állampolgárságot és születési helyet is jelzi, nem csak a dátumot és a lakcímet", () => {
+    const { problems } = buildIntakePayload(alap({ beneficialOwners: [hianyos({ birthDate: "1980-02-03", address: "1234 Tesztváros, Példa utca 1." })] }));
+    assert.ok(problems.some((p) => /állampolgársága/.test(p.message)));
+    assert.ok(problems.some((p) => /születési helye/.test(p.message)));
+  });
+
+  it("a tulajdoni jogcímhez arány kell: a hiányzó arányt jelzi", () => {
+    const { problems } = buildIntakePayload(alap({ beneficialOwners: [hianyos(szemely(), { effectiveShare: null })] }));
+    assert.ok(problems.some((p) => /DIRECT_OWNERSHIP jogcímhez arány kell/.test(p.message)));
+  });
+
+  it("a 0% és a 100% feletti arány nem érvényes (0 < p <= 100)", () => {
+    const nulla = buildIntakePayload(alap({ beneficialOwners: [hianyos(szemely(), { effectiveShare: 0 })] }));
+    assert.ok(nulla.problems.some((p) => /nem esik a 0-100 tartományba/.test(p.message)));
+    const sok = buildIntakePayload(alap({ beneficialOwners: [hianyos(szemely(), { effectiveShare: 120 })] }));
+    assert.ok(sok.problems.some((p) => /nem esik a 0-100 tartományba/.test(p.message)));
+    const jo = buildIntakePayload(alap({ beneficialOwners: [hianyos(szemely(), { effectiveShare: 100 })] }));
+    assert.equal(jo.problems.some((p) => /tartományba/.test(p.message)), false);
+  });
+
+  it("a vezető tisztségviselőnél NINCS arány, és ez nem hiány", () => {
+    const { payload, problems } = buildIntakePayload(
+      alap({
+        beneficialOwners: [hianyos(szemely(), { effectiveShare: null, interestTypeOverride: "SENIOR_OFFICER" })],
+      }),
+    );
+    assert.equal("ownershipPercentage" in payload.data.beneficialOwners[0], false);
+    assert.equal(problems.some((p) => /arány/.test(p.message)), false);
+  });
+
+  it("az eljáró személy okmányszáma nélkül a beküldés elhasal - ezt előre megmondjuk", () => {
+    const { problems } = buildIntakePayload(alap({ representative: { fullName: "Közvetlen Tag", idType: "personal_id" } }));
+    assert.ok(problems.some((p) => p.field === "actingPerson" && /okmányszáma/.test(p.message)));
+  });
+
+  it("a darabszám-korlátokat előre jelzi: 30 tag és 10 tényleges tulajdonos", () => {
+    const sokTag = buildIntakePayload(
+      alap({ members: Array.from({ length: 31 }, (_, i) => ({ name: `Tag ${i}`, ownershipPercentage: 1, isManagingDirector: false })) }),
+    );
+    assert.ok(sokTag.problems.some((p) => p.field === "company.members" && /legfeljebb 30/.test(p.message)));
+
+    const sokTT = buildIntakePayload(
+      alap({
+        beneficialOwners: Array.from({ length: 11 }, (_, i) => ({
+          name: `Ember ${i}`,
+          effectiveShare: 9,
+          indirect: false,
+          natural: szemely(),
+          pep: NEM,
+        })),
+      }),
+    );
+    assert.ok(sokTT.problems.some((p) => p.field === "beneficialOwners" && /legfeljebb 10/.test(p.message)));
+  });
+});
+
+describe("amit a másik rendszer összevetése miatt küldünk", () => {
+  it("az állampolgárság kiírva megy át, nem a wizard kódjával", () => {
+    const { payload } = buildIntakePayload(
+      alap({ beneficialOwners: [{ name: "Teszt Ember", effectiveShare: 50, indirect: false, natural: szemely({ nationality: "nemet" }), pep: NEM }] }),
+    );
+    assert.equal(payload.data.beneficialOwners[0].nationality, "Német");
+  });
+
+  it("közvetett tulajdonosnál megmondjuk, miért tér el az arány a cégjegyzéktől", () => {
+    const { payload } = buildIntakePayload(
+      alap({ beneficialOwners: [{ name: "Mögöttes Mária", effectiveShare: 100, indirect: true, natural: szemely(), pep: NEM }] }),
+    );
+    // A szerver a jogcímet nem nézi az összevetésnél, ezért a közvetett tulajdonosra eltérés-jelzés
+    // keletkezik. Ez várt kimenet - a megjegyzés mondja meg az okát.
+    assert.match(payload.data.company.registryMismatchNote, /közvetett tulajdonos/);
+    assert.ok(payload.data.company.registryMismatchNote.length <= 500);
+  });
+
+  it("csak közvetlen tulajdonosnál nincs ilyen megjegyzés - nem magyarázunk nem létező eltérést", () => {
+    const { payload } = buildIntakePayload(alap());
+    assert.equal("registryMismatchNote" in payload.data.company, false);
+  });
+});

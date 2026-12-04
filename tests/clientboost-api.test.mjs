@@ -302,3 +302,53 @@ describe("a beküldés", () => {
     assert.equal(torzs.acceptedTextVersion, "aszf-2026-11");
   });
 });
+
+describe("a hibatörzsből átvett mezőnevek", () => {
+  const hibasValasz = (torzs) => async () => ({
+    ok: false,
+    status: 400,
+    text: async () => JSON.stringify(torzs),
+    headers: new Map(),
+  });
+
+  const config = { baseUrl: "https://pelda.invalid", apiKey: "sszk_teszt_kulcs_123456" };
+
+  it("a mezőnév-útvonalakat átveszi: enélkül csak annyit látnánk, hogy »hiányos«", async () => {
+    await assert.rejects(
+      () =>
+        callClientBoost("/agent-api/intake/x/submit", {
+          method: "POST",
+          config,
+          fetchImpl: hibasValasz({ code: "INTAKE_INCOMPLETE", fields: ["beneficialOwners[1].birthDate", "actingPerson.documentNumber"] }),
+        }),
+      (e) => {
+        assert.deepEqual(e.fields, ["beneficialOwners[1].birthDate", "actingPerson.documentNumber"]);
+        assert.match(e.message, /hiányzó mezők/);
+        return true;
+      },
+    );
+  });
+
+  it("szabad szöveget NEM vesz át: az visszaidézhetné a beküldött ügyfél-adatot", async () => {
+    await assert.rejects(
+      () =>
+        callClientBoost("/agent-api/intake/x/submit", {
+          method: "POST",
+          config,
+          fetchImpl: hibasValasz({ code: "INTAKE_INVALID_INPUT", fields: ["a 'Kovács János' nevű tulajdonos lakcíme hibás"] }),
+        }),
+      (e) => {
+        assert.deepEqual(e.fields, []);
+        assert.equal(/Kovács/.test(e.message), false);
+        return true;
+      },
+    );
+  });
+
+  it("mezőlista nélküli hibánál üres marad", async () => {
+    await assert.rejects(
+      () => callClientBoost("/agent-api/intake", { method: "POST", config, fetchImpl: hibasValasz({ code: "INTAKE_INVALID_INPUT" }) }),
+      (e) => e.fields.length === 0,
+    );
+  });
+});

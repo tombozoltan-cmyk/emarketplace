@@ -58,17 +58,40 @@ export class ClientBoostConfigError extends Error {
 export class ClientBoostApiError extends Error {
   readonly status: number;
   readonly code: string;
+  /**
+   * A hiányolt mezők ÚTVONALAI (pl. `beneficialOwners[1].birthDate`), ha a szerver megadta.
+   *
+   * Ez az egyetlen dolog, amit a hibatörzsből átveszünk, és csak szigorú alakra: mezőnév-útvonal,
+   * érték nélkül. Egy útvonal nem mond semmit az ügyfélről, viszont enélkül az ügyintéző csak annyit
+   * látna, hogy "hiányos", azt nem, hogy mi.
+   */
+  readonly fields: string[];
 
-  constructor(status: number, code: string, hint?: string) {
+  constructor(status: number, code: string, hint?: string, fields: string[] = []) {
     super(
       `ClientBoost Agent API hiba: HTTP ${status}` +
         (code ? ` (${code})` : "") +
-        (hint ? ` - ${hint}` : ""),
+        (hint ? ` - ${hint}` : "") +
+        (fields.length > 0 ? ` - hiányzó mezők: ${fields.join(", ")}` : ""),
     );
     this.name = "ClientBoostApiError";
     this.status = status;
     this.code = code;
+    this.fields = fields;
   }
+}
+
+/**
+ * A hibatörzs `fields` listája, ha minden eleme mezőnév-útvonalnak látszik.
+ *
+ * Szándékosan szűk: betű, szám, pont, aláhúzás és szögletes zárójel. Egy szabad szöveges üzenet -
+ * ami adatot idézhetne vissza - ezen a mintán nem megy át, és akkor inkább semmit nem veszünk át.
+ */
+function mezoUtvonalak(torzs: unknown): string[] {
+  const nyers = (torzs as { fields?: unknown } | null)?.fields;
+  if (!Array.isArray(nyers) || nyers.length === 0 || nyers.length > 50) return [];
+  const tisztak = nyers.filter((f): f is string => typeof f === "string" && /^[A-Za-z0-9._[\]]{1,80}$/.test(f));
+  return tisztak.length === nyers.length ? tisztak : [];
 }
 
 // =============================================================================
@@ -207,7 +230,7 @@ export async function callClientBoost<T = unknown>(
       torzs && typeof torzs === "object" && typeof (torzs as { code?: unknown }).code === "string"
         ? (torzs as { code: string }).code
         : "";
-    throw new ClientBoostApiError(valasz.status, kod);
+    throw new ClientBoostApiError(valasz.status, kod, undefined, mezoUtvonalak(torzs));
   }
 
   return torzs as T;

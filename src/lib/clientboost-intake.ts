@@ -14,6 +14,7 @@
  *   nem kerül - a mögötte álló ember kerül, `INDIRECT_OWNERSHIP` jogcímmel.
  */
 
+import { NATIONALITIES } from "./contract-types.ts";
 import {
   OFFICE_ADDRESS,
   beneficialOwnersOf,
@@ -112,7 +113,18 @@ const KORLAT = {
   line: 200,
   pepDetails: 2000,
   documentNumber: 100,
+  /** A ClientBoost darabszám-korlátai. A két tömb NEM ugyanaz, és a korlátjuk sem. */
+  members: 30,
+  beneficialOwners: 10,
 } as const;
+
+/**
+ * Azok a jogcímek, amelyeknél az arány KÖTELEZŐ, és 0 < p <= 100 kell legyen.
+ *
+ * A másik háromnál (`OTHER_CONTROL`, `DECISIVE_INFLUENCE`, `SENIOR_OFFICER`) nincs arány - ez
+ * szándékos: a vezető tisztségviselő nem egy százalék alapján tényleges tulajdonos.
+ */
+const ARANY_KOTELEZO: readonly IntakeInterestType[] = ["DIRECT_OWNERSHIP", "INDIRECT_OWNERSHIP", "VOTING_RIGHT"];
 
 /** Egy magyar cím szétszedése irányítószámra, településre és a maradékra. */
 export function splitAddress(cim: string): { zip?: string; city?: string; line?: string } {
@@ -154,6 +166,16 @@ export function pepAnswered(pep?: IntakeBeneficialOwner["pep"]): boolean {
   return typeof pep?.isPep === "boolean" && typeof pep?.isPepRelative === "boolean" && typeof pep?.isPepAssociate === "boolean";
 }
 
+/**
+ * Az állampolgárság a wizardban KÓD ("magyar", "nemet"), a ClientBoost viszont szabad szöveget vár.
+ * A kódot kiírjuk, különben a másik rendszerbe "nemet" kerülne. Ismeretlen kód úgy megy, ahogy van.
+ */
+export function nationalityText(ertek: string | undefined): string | undefined {
+  const t = (ertek || "").trim();
+  if (!t) return undefined;
+  return NATIONALITIES.find((n) => n.value === t)?.label.hu ?? t;
+}
+
 const vag = (ertek: string | undefined, max: number): string | undefined => {
   const t = (ertek || "").trim();
   return t ? t.slice(0, max) : undefined;
@@ -180,18 +202,31 @@ export function buildIntakePayload(input: IntakeInput): {
     if (!pepAnswered(b.pep)) {
       problems.push({ field: hely, message: "nincs kifejezett PEP-válasza - a beküldés enélkül elhasal (INTAKE_INCOMPLETE)" });
     }
+    if (!b.natural?.nationality) problems.push({ field: hely, message: "nincs állampolgársága" });
+    if (!b.natural?.birthPlace) problems.push({ field: hely, message: "nincs születési helye" });
     if (!b.natural?.birthDate) problems.push({ field: hely, message: "nincs születési ideje" });
     if (!b.natural?.address) problems.push({ field: hely, message: "nincs lakcíme" });
+
+    // Az arány a tulajdoni és szavazati jogcímeknél kötelező, és 0 < p <= 100. A vezető
+    // tisztségviselőnél és a meghatározó befolyásnál NINCS arány - ott a hiánya a helyes.
+    const jogcim = interestTypeOf(b);
+    if (ARANY_KOTELEZO.includes(jogcim)) {
+      if (b.effectiveShare === null) {
+        problems.push({ field: hely, message: `a(z) ${jogcim} jogcímhez arány kell, de nem állapítható meg` });
+      } else if (!(b.effectiveShare > 0 && b.effectiveShare <= 100)) {
+        problems.push({ field: hely, message: `az aránya (${b.effectiveShare}%) nem esik a 0-100 tartományba` });
+      }
+    }
 
     const erintett = Boolean(b.pep?.isPep || b.pep?.isPepRelative || b.pep?.isPepAssociate);
     return dropUres({
       name: vag(b.name, KORLAT.name),
       birthName: vag(b.natural?.birthName, KORLAT.name),
-      nationality: vag(b.natural?.nationality, KORLAT.name),
+      nationality: vag(nationalityText(b.natural?.nationality), KORLAT.name),
       birthPlace: vag(b.natural?.birthPlace, KORLAT.name),
       birthDate: vag(b.natural?.birthDate, 32),
       residence: vag(b.natural?.address, KORLAT.residence),
-      interestType: interestTypeOf(b),
+      interestType: jogcim,
       ownershipPercentage: b.effectiveShare === null ? undefined : b.effectiveShare,
       // Csak kifejezett válasz megy át. A hiányzó mezőt a szerver sem fordítja "nem PEP"-re.
       isPep: pepAnswered(b.pep) ? erintett : undefined,
@@ -202,6 +237,32 @@ export function buildIntakePayload(input: IntakeInput): {
   if (beneficialOwners.length === 0) {
     problems.push({ field: "beneficialOwners", message: "egyetlen tényleges tulajdonost sem azonosítottunk" });
   }
+  if (beneficialOwners.length > KORLAT.beneficialOwners) {
+    problems.push({
+      field: "beneficialOwners",
+      message: `${beneficialOwners.length} tényleges tulajdonos van, a ClientBoost legfeljebb ${KORLAT.beneficialOwners}-et fogad`,
+    });
+  }
+
+  /**
+   * Miért térnek el az arányaink a cégjegyzéktől.
+   *
+   * A ClientBoost a bejelentett tényleges tulajdonosokat a cégjegyzéki tagokhoz méri, és NEM nézi a
+   * jogcímet (Karmester, 2026-12-04, a szerver `computeDiscrepancies` kódjából). Ezért a közvetett
+   * tulajdonosra ott eltérés-jelzés keletkezik - ez várt kimenet, nem hiba. Ha pedig a közvetett
+   * tulajdonos neve egybeesik egy közvetlen tagéval, a szerver a mi EFFEKTÍV arányunkat a tag
+   * KÖZVETLEN arányához hasonlítja. Ez a megjegyzés mondja meg az okát; a felület így "megmagyarázott"
+   * eltérésként mutatja, nem elintézetlen ellentmondásként.
+   */
+  const vanKozvetett = beneficialOwners.some((b) => b.interestType === "INDIRECT_OWNERSHIP");
+  const registryMismatchNote = vanKozvetett
+    ? vag(
+        "A bejelentett tényleges tulajdonosok között közvetett tulajdonos is van. Az ő arányuk a tulajdonosi " +
+          "láncon átszámolt, effektív arány (Ptk. 8:2. § (4)), ezért eltér a cégjegyzékbe bejegyzett közvetlen " +
+          "tagok arányától, és a nevük nem is szerepel a cégjegyzékben.",
+        500,
+      )
+    : undefined;
 
   // Az eljáró személy: ha ő maga is tényleges tulajdonos, a két helyet az indexe köti össze.
   const kepviseloNev = (input.representative.fullName || "").trim();
@@ -214,6 +275,7 @@ export function buildIntakePayload(input: IntakeInput): {
         name: vag(input.companyFullName, KORLAT.name),
         taxNumber: vag(input.company.taxNumber, KORLAT.taxNumber),
         mainActivity: vag(input.company.mainActivity, KORLAT.mainActivity),
+        registryMismatchNote,
         seat: ures(splitAddress(input.seat)) ? undefined : splitAddress(input.seat),
         members: input.members.map((m) =>
           dropUres({
@@ -241,7 +303,13 @@ export function buildIntakePayload(input: IntakeInput): {
   if (input.locale) payload.locale = input.locale.slice(0, 5);
 
   if (!kepviseloNev) problems.push({ field: "actingPerson", message: "nincs megadva az eljáró személy neve" });
+  if (!(input.representative.idNumber || "").trim()) {
+    problems.push({ field: "actingPerson", message: "nincs megadva az eljáró személy okmányszáma - a beküldés enélkül elhasal" });
+  }
   if (input.members.length === 0) problems.push({ field: "company.members", message: "egyetlen tagot sem adtunk meg" });
+  if (input.members.length > KORLAT.members) {
+    problems.push({ field: "company.members", message: `${input.members.length} tag van, a ClientBoost legfeljebb ${KORLAT.members}-at fogad` });
+  }
 
   return { payload, problems };
 }
