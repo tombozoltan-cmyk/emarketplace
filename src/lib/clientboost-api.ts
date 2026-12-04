@@ -237,3 +237,141 @@ export async function clientboostWhoami(
     method: "GET",
   });
 }
+
+// =============================================================================
+// Adatbekérés (intake) - a négy lépés
+// =============================================================================
+
+/**
+ * A folyamat sorrendje KÖTÖTT: létrehozás → fájlok → finalize → beküldés.
+ * A `finalize` nélküli fájl függőben marad, és a beküldés nem számolja.
+ */
+
+export type IntakeCreated = { id: string; state: string; created: boolean };
+export type IntakeUploadTicket = { fileId: string; uploadUrl: string };
+export type IntakeState = { id: string; state: "DRAFT" | "SUBMITTED" | "CLOSED"; submittedAt?: string; fileCount?: number; expiresAt?: string };
+
+/** A fájl-helyek, amiket a ClientBoost ismer. */
+export type IntakeFileSlot = "ID_FRONT" | "ID_BACK" | "ADDRESS_CARD" | "CONTRACT_SIGNED" | "SIGNATURE_SPECIMEN" | "OTHER";
+
+/**
+ * 1. lépés: a bekérés létrehozása az adattal.
+ *
+ * ⛔ Az `Idempotency-Key` KÖTELEZŐ, és ezt nem a szerverre bízzuk: enélkül egy megismételt hívás
+ * (hálózati hiba, dupla kattintás) két bekérést hozna létre ugyanarról az ügyfélről. A kulcs a
+ * mi kulcsunk hatókörében egyedi.
+ *
+ * Azonos kulcs + azonos törzs → 200, az EREDETI azonosítóval, `created: false`, és semmi nem
+ * íródik. Azonos kulcs + MÁS törzs → 422, mert különben azt hinnénk, hogy az új adat bement.
+ */
+export async function clientboostCreateIntake(
+  payload: Record<string, unknown>,
+  idempotencyKey: string,
+  options: Omit<ClientBoostCallOptions, "method" | "body" | "idempotencyKey"> = {},
+): Promise<IntakeCreated> {
+  const kulcs = (idempotencyKey || "").trim();
+  if (!kulcs) {
+    throw new ClientBoostConfigError(
+      "Az Idempotency-Key kötelező a bekérés létrehozásánál: nélküle egy megismételt hívás két bekérést hozna létre ugyanarról az ügyfélről.",
+    );
+  }
+  if (kulcs.length > 128) {
+    throw new ClientBoostConfigError("Az Idempotency-Key legfeljebb 128 karakter lehet.");
+  }
+  return callClientBoost<IntakeCreated>("/agent-api/intake", {
+    ...options,
+    method: "POST",
+    body: payload,
+    idempotencyKey: kulcs,
+  });
+}
+
+/**
+ * 2. lépés: aláírt feltöltő URL kérése. A fájl NEM megy át a ClientBooston - a kapott URL-re
+ * töltjük fel közvetlenül (lásd `clientboostUploadFile`).
+ */
+export async function clientboostRequestUpload(
+  intakeId: string,
+  file: { slot: IntakeFileSlot; fileName: string; contentType: string; contentLength: number; label?: string },
+  options: Omit<ClientBoostCallOptions, "method" | "body"> = {},
+): Promise<IntakeUploadTicket> {
+  return callClientBoost<IntakeUploadTicket>(`/agent-api/intake/${encodeURIComponent(intakeId)}/files`, {
+    ...options,
+    method: "POST",
+    body: {
+      slot: file.slot,
+      fileName: file.fileName.slice(0, 255),
+      contentType: file.contentType.slice(0, 100),
+      contentLength: file.contentLength,
+      ...(file.label ? { label: file.label.slice(0, 120) } : {}),
+    },
+  });
+}
+
+/**
+ * A fájl feltöltése az aláírt URL-re. Ez NEM a ClientBoost felé megy, ezért nem a saját
+ * kliensünkön át hívjuk - és a kulcsunk sem kerül bele.
+ */
+export async function clientboostUploadFile(
+  uploadUrl: string,
+  adat: Blob | ArrayBuffer | Uint8Array,
+  contentType: string,
+  fetchImpl: typeof fetch = fetch,
+): Promise<void> {
+  const valasz = await fetchImpl(uploadUrl, {
+    method: "PUT",
+    headers: { "Content-Type": contentType },
+    body: adat as BodyInit,
+  });
+  if (!valasz.ok) {
+    // A tárhely válaszának törzsét sem idézzük: aláírt URL-t és fejléceket tartalmazhat.
+    throw new ClientBoostApiError(valasz.status, "UPLOAD_FAILED", "a fájl feltöltése az aláírt URL-re nem sikerült");
+  }
+}
+
+/** 3. lépés: a feltöltés lezárása. Itt fut a méret- és TARTALOM-ellenőrzés (a tényleges bájtokon). */
+export async function clientboostFinalizeFile(
+  intakeId: string,
+  fileId: string,
+  options: Omit<ClientBoostCallOptions, "method" | "body"> = {},
+): Promise<unknown> {
+  return callClientBoost(
+    `/agent-api/intake/${encodeURIComponent(intakeId)}/files/${encodeURIComponent(fileId)}/finalize`,
+    { ...options, method: "POST" },
+  );
+}
+
+/**
+ * 4. lépés: beküldés.
+ *
+ * ⛔ Az elfogadás időbélyegét és szövegverzióját a SZERVER nem tölti ki. Hiányzó, jövőbeli
+ * (> 5 perc) vagy 30 napnál régebbi időbélyeg 400-at ad. Ez az elfogadás bizonyítéka: a
+ * verzióból később visszakereshető, ki pontosan mit fogadott el.
+ */
+export async function clientboostSubmitIntake(
+  intakeId: string,
+  elfogadas: { acceptedAt: string; acceptedTextVersion: string },
+  options: Omit<ClientBoostCallOptions, "method" | "body"> = {},
+): Promise<unknown> {
+  if (!elfogadas.acceptedAt || !elfogadas.acceptedTextVersion) {
+    throw new ClientBoostConfigError(
+      "A beküldéshez kell az elfogadás időpontja és a szöveg verziója - ezt a szerver nem tölti ki, és ez az elfogadás bizonyítéka.",
+    );
+  }
+  if (!/^[A-Za-z0-9._:-]{1,50}$/.test(elfogadas.acceptedTextVersion)) {
+    throw new ClientBoostConfigError("A szövegverzió csak betű, szám, pont, aláhúzás, kettőspont és kötőjel lehet, legfeljebb 50 karakter.");
+  }
+  return callClientBoost(`/agent-api/intake/${encodeURIComponent(intakeId)}/submit`, {
+    ...options,
+    method: "POST",
+    body: elfogadas,
+  });
+}
+
+/** 5. (opcionális): a SAJÁT bekérésünk állapota. A jóváhagyás eredményét nem adják ki. */
+export async function clientboostIntakeState(
+  intakeId: string,
+  options: Omit<ClientBoostCallOptions, "method" | "body"> = {},
+): Promise<IntakeState> {
+  return callClientBoost<IntakeState>(`/agent-api/intake/${encodeURIComponent(intakeId)}`, { ...options, method: "GET" });
+}

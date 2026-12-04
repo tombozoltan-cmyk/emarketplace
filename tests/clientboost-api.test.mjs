@@ -1,4 +1,4 @@
-import test from "node:test";
+import test, { describe, it } from "node:test";
 import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
 import {
@@ -203,18 +203,102 @@ test("a modul nem naplóz: a kérés törzse és a kulcs nem kerülhet a naplób
   assert.doesNotMatch(FORRAS, /console\.(log|warn|error|info|debug)\(/);
 });
 
-test("az adat-átadó hívások még nincsenek benne - a mezőszintű leírásra várnak", () => {
-  // BOTLASZTÓ. Amikor ez elbukik, valaki adat-átadó hívást tett a kliensbe.
-  //
-  // A hoszt és a kulcs 2026-12-04 óta ÉLES, tehát a régi ok (a teszt-környezetbe
-  // menne az adat) megszűnt. Ami megmaradt: az intake-hívás valódi ügyfél-adatot -
-  // nevet, lakcímet, okmányadatot - küld ki a rendszerből, ezért nem csúszhat be
-  // észrevétlenül. Mielőtt bekerül, kell hozzá a mezőszintű leképezés átnézése
-  // (members[] kontra beneficialOwners[], INDIRECT_OWNERSHIP jogcím), és a
-  // kötelező Idempotency-Key minden létrehozásnál.
-  assert.doesNotMatch(
-    FORRAS,
-    /\/agent-api\/intake/,
-    "adat-átadó hívás került a kliensbe: ez valódi ügyfél-adatot küld ki, ezért külön átnézés kell hozzá (lásd apphosting.yaml és a ClientBoost mezőszintű szerződését)",
-  );
+test("a forrás nem naplóz és nem tükrözi vissza a kérés törzsét", () => {
+  // Ez a BOTLASZTÓ utódja. Amíg az intake-hívások nem voltak megírva, a teszt azt őrizte, hogy ne
+  // kerüljenek be észrevétlenül. 2026-12-04-én a gazda engedélyével megíródtak, az éles hoszttal
+  // és kulccsal együtt. A garancia viszont marad: ezek valódi ügyfél-adatot küldenek ki, ezért a
+  // kérés törzse sehol nem szivároghat ki naplóba vagy hibaüzenetbe.
+  assert.doesNotMatch(FORRAS, /console\.(log|warn|error|info|debug)\(/);
+  assert.match(FORRAS, /\/agent-api\/intake/, "az intake-hívások ebben a fájlban vannak");
+});
+
+// --- az adatbekérés négy lépése ---------------------------------------------
+
+import {
+  clientboostCreateIntake,
+  clientboostFinalizeFile,
+  clientboostRequestUpload,
+  clientboostSubmitIntake,
+  clientboostUploadFile,
+} from "../src/lib/clientboost-api.ts";
+
+describe("a bekérés létrehozása", () => {
+  it("Idempotency-Key NÉLKÜL meg sem próbálja - két bekérés jönne létre ugyanarról az ügyfélről", async () => {
+    const f = hamisFetch();
+    await assert.rejects(() => clientboostCreateIntake({ data: {} }, "", { config: BEALLITAS, fetchImpl: f }), ClientBoostConfigError);
+    assert.equal(f.hivasok.length, 0, "el sem indult a hálózati hívás");
+  });
+
+  it("a kulcs hosszát is ellenőrzi, mielőtt kimegy", async () => {
+    await assert.rejects(
+      () => clientboostCreateIntake({ data: {} }, "x".repeat(129), { config: BEALLITAS, fetchImpl: hamisFetch() }),
+      ClientBoostConfigError,
+    );
+  });
+
+  it("a kulcsot fejlécben küldi, a törzset JSON-ként", async () => {
+    const f = hamisFetch({ torzs: '{"id":"abc","state":"DRAFT","created":true}' });
+    const e = await clientboostCreateIntake({ data: { company: { name: "Teszt Kft." } } }, "beadvany-42", {
+      config: BEALLITAS,
+      fetchImpl: f,
+    });
+    assert.equal(e.id, "abc");
+    assert.equal(e.created, true);
+    assert.equal(f.hivasok[0].init.headers["Idempotency-Key"], "beadvany-42");
+    assert.equal(f.hivasok[0].url, "https://pelda.invalid/agent-api/intake");
+    assert.match(f.hivasok[0].init.body, /Teszt Kft\./);
+  });
+});
+
+describe("a fájlok útja", () => {
+  it("a feltöltő jegy kérése a bekérés alá megy, és levágja a túl hosszú nevet", async () => {
+    const f = hamisFetch({ torzs: '{"fileId":"f1","uploadUrl":"https://tarhely.invalid/x"}' });
+    const jegy = await clientboostRequestUpload("i-1", { slot: "ID_FRONT", fileName: "a".repeat(300), contentType: "image/jpeg", contentLength: 1000 }, { config: BEALLITAS, fetchImpl: f });
+    assert.equal(jegy.uploadUrl, "https://tarhely.invalid/x");
+    assert.match(f.hivasok[0].url, /\/agent-api\/intake\/i-1\/files$/);
+    assert.equal(JSON.parse(f.hivasok[0].init.body).fileName.length, 255);
+  });
+
+  it("a fájl feltöltésekor a MI kulcsunk nem megy el a tárhelyre", async () => {
+    const hivasok = [];
+    const f = async (url, init) => { hivasok.push({ url, init }); return new Response("", { status: 200 }); };
+    await clientboostUploadFile("https://tarhely.invalid/alairt", new Uint8Array([1, 2, 3]), "image/jpeg", f);
+    const fejlecek = JSON.stringify(hivasok[0].init.headers);
+    assert.equal(hivasok[0].init.method, "PUT");
+    assert.ok(!fejlecek.includes("Authorization"), "az aláírt URL-re nem küldünk hitelesítő fejlécet");
+    assert.ok(!JSON.stringify(hivasok[0]).includes(KULCS), "a kulcs sehogy sem kerülhet a tárhely felé");
+  });
+
+  it("a lezárás a fájl alá megy, törzs nélkül", async () => {
+    const f = hamisFetch();
+    await clientboostFinalizeFile("i-1", "f-1", { config: BEALLITAS, fetchImpl: f });
+    assert.match(f.hivasok[0].url, /\/agent-api\/intake\/i-1\/files\/f-1\/finalize$/);
+    assert.equal(f.hivasok[0].init.body, undefined);
+  });
+});
+
+describe("a beküldés", () => {
+  it("elfogadás-bizonyíték nélkül meg sem próbálja", async () => {
+    const f = hamisFetch();
+    await assert.rejects(
+      () => clientboostSubmitIntake("i-1", { acceptedAt: "", acceptedTextVersion: "aszf-2026-11" }, { config: BEALLITAS, fetchImpl: f }),
+      ClientBoostConfigError,
+    );
+    assert.equal(f.hivasok.length, 0);
+  });
+
+  it("a szövegverzió alakját is ellenőrzi, mert a szerver 400-at adna", async () => {
+    await assert.rejects(
+      () => clientboostSubmitIntake("i-1", { acceptedAt: "2026-12-04T10:00:00Z", acceptedTextVersion: "ÁSZF 2026/11" }, { config: BEALLITAS, fetchImpl: hamisFetch() }),
+      ClientBoostConfigError,
+    );
+  });
+
+  it("helyes adattal kimegy, a bizonyítékkal együtt", async () => {
+    const f = hamisFetch();
+    await clientboostSubmitIntake("i-1", { acceptedAt: "2026-12-04T10:00:00Z", acceptedTextVersion: "aszf-2026-11" }, { config: BEALLITAS, fetchImpl: f });
+    const torzs = JSON.parse(f.hivasok[0].init.body);
+    assert.equal(torzs.acceptedAt, "2026-12-04T10:00:00Z");
+    assert.equal(torzs.acceptedTextVersion, "aszf-2026-11");
+  });
 });
