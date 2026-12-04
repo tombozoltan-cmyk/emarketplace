@@ -3,6 +3,7 @@ import { describe, it } from "node:test";
 
 import {
   buildIntakePayload,
+  intakeInputFromContract,
   documentTypeOf,
   interestTypeOf,
   pepAnswered,
@@ -191,5 +192,250 @@ describe("mit mond meg a beküldés előtt", () => {
     const hosszu = "x".repeat(400);
     const { payload } = buildIntakePayload(alap({ companyFullName: hosszu }));
     assert.equal(payload.data.company.name.length, 255);
+  });
+});
+
+// ---------------------------------------------------------------------------------------------
+// A beadványból az intake bemenete: KI megy át tényleges tulajdonosként
+// ---------------------------------------------------------------------------------------------
+
+const szemelyAdat = (nev, extra = {}) => ({
+  fullName: nev,
+  birthName: nev,
+  nationality: "magyar",
+  birthPlace: "Tesztváros",
+  birthDate: "1980-02-03",
+  address: "1234 Tesztváros, Példa utca 1.",
+  idType: "personal_id",
+  idNumber: "123456AB",
+  ...extra,
+});
+
+const beadvany = (extra = {}) => ({
+  company: { isNew: false, name: "Teszt Próba", legalForm: "kft", taxNumber: "12345678-2-42", mainActivity: "Programozás" },
+  contact: { fullName: "Teszt Kapcsolat", email: "teszt@example.com", phone: "+36 30 123 4567" },
+  owners: [{ type: "natural", ownershipPercent: 100, natural: szemelyAdat("Kovács János"), pep: NEM }],
+  representative: szemelyAdat("Kovács János"),
+  ...extra,
+});
+
+describe("a beadványból az intake bemenete", () => {
+  it("a cégnevet a cégformával együtt adja át, ahogy az iratok is", () => {
+    const { input } = intakeInputFromContract(beadvany());
+    assert.equal(input.companyFullName, "Teszt Próba Kft.");
+    assert.equal(input.seat, "1064 Budapest, Izabella utca 68/b.");
+  });
+
+  it("a jogi személy tag a members-be megy a saját nevén, a tényleges tulajdonos a mögötte álló ember", () => {
+    const { input, problems } = intakeInputFromContract(
+      beadvany({
+        owners: [
+          {
+            type: "legal",
+            ownershipPercent: 100,
+            legal: {
+              companyName: "Anya Holding Kft.",
+              owners: [{ type: "natural", ownershipPercent: 60, name: "Mögöttes Mária", pep: NEM }],
+            },
+          },
+        ],
+        representative: szemelyAdat("Ügyvezető Ödön"),
+      }),
+    );
+
+    assert.deepEqual(input.members, [
+      { name: "Anya Holding Kft.", ownershipPercentage: 100, isManagingDirector: false },
+    ]);
+    assert.equal(input.beneficialOwners.length, 1);
+    assert.equal(input.beneficialOwners[0].name, "Mögöttes Mária");
+    assert.equal(input.beneficialOwners[0].indirect, true);
+    // Ptk. 8:2. § (4): a 60% meghaladja a felét, ezért a köztes cég 100%-a TELJES EGÉSZÉBEN átszáll.
+    assert.equal(input.beneficialOwners[0].effectiveShare, 100);
+    assert.equal(interestTypeOf(input.beneficialOwners[0]), "INDIRECT_OWNERSHIP");
+    // Az ügyvezető NEM lép a helyére, mert a lánc feloldható volt.
+    assert.ok(!input.beneficialOwners.some((b) => b.name === "Ügyvezető Ödön"));
+    assert.deepEqual(problems, []);
+  });
+
+  it("25%-os tag nélkül, nyitott ág nélkül a vezető tisztségviselő megy át SENIOR_OFFICER jogcímmel", () => {
+    const { input } = intakeInputFromContract(
+      beadvany({
+        owners: [
+          { type: "natural", ownershipPercent: 20, natural: szemelyAdat("Kis Tag Egy"), pep: NEM },
+          { type: "natural", ownershipPercent: 20, natural: szemelyAdat("Kis Tag Kettő"), pep: NEM },
+        ],
+        representative: szemelyAdat("Ügyvezető Ödön"),
+        representativePep: NEM,
+      }),
+    );
+
+    assert.equal(input.beneficialOwners.length, 1);
+    assert.equal(input.beneficialOwners[0].name, "Ügyvezető Ödön");
+    assert.equal(interestTypeOf(input.beneficialOwners[0]), "SENIOR_OFFICER");
+    assert.equal(input.beneficialOwners[0].natural.birthDate, "1980-02-03");
+  });
+
+  it("NYITOTT ÁGNÁL senkit nem ad át - a vezető tisztségviselő nem léphet a helyére", () => {
+    const { input, problems } = intakeInputFromContract(
+      beadvany({
+        owners: [
+          {
+            type: "legal",
+            ownershipPercent: 100,
+            legal: { companyName: "Tőzsdei Anyacég Nyrt.", listed: true },
+          },
+        ],
+        representative: szemelyAdat("Ügyvezető Ödön"),
+        representativePep: NEM,
+      }),
+    );
+
+    assert.deepEqual(input.beneficialOwners, []);
+    assert.ok(
+      problems.some((p) => p.field === "beneficialOwners" && /nem léphet a helyére/.test(p.message)),
+      `a nyitott ágat jelezni kell: ${JSON.stringify(problems)}`,
+    );
+  });
+
+  it("a tag ügyvezetőként csak akkor jelölt, ha a neve megegyezik a képviselőével", () => {
+    const { input } = intakeInputFromContract(
+      beadvany({
+        owners: [
+          { type: "natural", ownershipPercent: 50, natural: szemelyAdat("  kovács   JÁNOS "), pep: NEM },
+          { type: "natural", ownershipPercent: 50, natural: szemelyAdat("Másik Ember"), pep: NEM },
+        ],
+        representative: szemelyAdat("Kovács János"),
+      }),
+    );
+    assert.equal(input.members[0].isManagingDirector, true);
+    assert.equal(input.members[1].isManagingDirector, false);
+  });
+
+  it("a hiányzó PEP-válasz nem lesz csendben »nem PEP«", () => {
+    const { input } = intakeInputFromContract(
+      beadvany({ owners: [{ type: "natural", ownershipPercent: 100, natural: szemelyAdat("Kovács János") }] }),
+    );
+    const { payload, problems } = buildIntakePayload(input);
+    assert.equal("isPep" in payload.data.beneficialOwners[0], false);
+    assert.ok(problems.some((p) => /INTAKE_INCOMPLETE/.test(p.message)));
+  });
+
+  it("a 25% alatti meghatározó befolyást jelzi, mert az adatait az űrlap nem kéri be", () => {
+    const { problems } = intakeInputFromContract(
+      beadvany({ decisiveInfluence: { exists: true, details: "vétójog a társasági szerződésben" } }),
+    );
+    assert.ok(
+      problems.some((p) => p.field === "decisiveInfluence" && /kézzel kell felvenni/.test(p.message)),
+      `a meghatározó befolyást jelezni kell: ${JSON.stringify(problems)}`,
+    );
+  });
+
+  it("a sztringként tárolt arányt átszámolja, az értelmezhetetlent nem nullázza", () => {
+    const { input } = intakeInputFromContract(
+      beadvany({
+        owners: [
+          { type: "natural", ownershipPercent: "60", natural: szemelyAdat("Egyik Ember"), pep: NEM },
+          { type: "natural", ownershipPercent: "", natural: szemelyAdat("Másik Ember"), pep: NEM },
+        ],
+      }),
+    );
+    assert.equal(input.members[0].ownershipPercentage, 60);
+    assert.equal(input.members[1].ownershipPercentage, null);
+    const { payload } = buildIntakePayload(input);
+    assert.equal("ownershipPercentage" in payload.data.company.members[1], false);
+  });
+});
+
+// ---------------------------------------------------------------------------------------------
+// A beküldés követelményei (Karmester, 2026-12-04, a ClientBoost szerver-kódjából)
+// ---------------------------------------------------------------------------------------------
+
+describe("a beküldés követelményei tényleges tulajdonosonként", () => {
+  const hianyos = (natural, extra = {}) => ({
+    name: "Teszt Ember",
+    effectiveShare: 50,
+    indirect: false,
+    natural,
+    pep: NEM,
+    ...extra,
+  });
+
+  it("a hiányzó állampolgárságot és születési helyet is jelzi, nem csak a dátumot és a lakcímet", () => {
+    const { problems } = buildIntakePayload(alap({ beneficialOwners: [hianyos({ birthDate: "1980-02-03", address: "1234 Tesztváros, Példa utca 1." })] }));
+    assert.ok(problems.some((p) => /állampolgársága/.test(p.message)));
+    assert.ok(problems.some((p) => /születési helye/.test(p.message)));
+  });
+
+  it("a tulajdoni jogcímhez arány kell: a hiányzó arányt jelzi", () => {
+    const { problems } = buildIntakePayload(alap({ beneficialOwners: [hianyos(szemely(), { effectiveShare: null })] }));
+    assert.ok(problems.some((p) => /DIRECT_OWNERSHIP jogcímhez arány kell/.test(p.message)));
+  });
+
+  it("a 0% és a 100% feletti arány nem érvényes (0 < p <= 100)", () => {
+    const nulla = buildIntakePayload(alap({ beneficialOwners: [hianyos(szemely(), { effectiveShare: 0 })] }));
+    assert.ok(nulla.problems.some((p) => /nem esik a 0-100 tartományba/.test(p.message)));
+    const sok = buildIntakePayload(alap({ beneficialOwners: [hianyos(szemely(), { effectiveShare: 120 })] }));
+    assert.ok(sok.problems.some((p) => /nem esik a 0-100 tartományba/.test(p.message)));
+    const jo = buildIntakePayload(alap({ beneficialOwners: [hianyos(szemely(), { effectiveShare: 100 })] }));
+    assert.equal(jo.problems.some((p) => /tartományba/.test(p.message)), false);
+  });
+
+  it("a vezető tisztségviselőnél NINCS arány, és ez nem hiány", () => {
+    const { payload, problems } = buildIntakePayload(
+      alap({
+        beneficialOwners: [hianyos(szemely(), { effectiveShare: null, interestTypeOverride: "SENIOR_OFFICER" })],
+      }),
+    );
+    assert.equal("ownershipPercentage" in payload.data.beneficialOwners[0], false);
+    assert.equal(problems.some((p) => /arány/.test(p.message)), false);
+  });
+
+  it("az eljáró személy okmányszáma nélkül a beküldés elhasal - ezt előre megmondjuk", () => {
+    const { problems } = buildIntakePayload(alap({ representative: { fullName: "Közvetlen Tag", idType: "personal_id" } }));
+    assert.ok(problems.some((p) => p.field === "actingPerson" && /okmányszáma/.test(p.message)));
+  });
+
+  it("a darabszám-korlátokat előre jelzi: 30 tag és 10 tényleges tulajdonos", () => {
+    const sokTag = buildIntakePayload(
+      alap({ members: Array.from({ length: 31 }, (_, i) => ({ name: `Tag ${i}`, ownershipPercentage: 1, isManagingDirector: false })) }),
+    );
+    assert.ok(sokTag.problems.some((p) => p.field === "company.members" && /legfeljebb 30/.test(p.message)));
+
+    const sokTT = buildIntakePayload(
+      alap({
+        beneficialOwners: Array.from({ length: 11 }, (_, i) => ({
+          name: `Ember ${i}`,
+          effectiveShare: 9,
+          indirect: false,
+          natural: szemely(),
+          pep: NEM,
+        })),
+      }),
+    );
+    assert.ok(sokTT.problems.some((p) => p.field === "beneficialOwners" && /legfeljebb 10/.test(p.message)));
+  });
+});
+
+describe("amit a másik rendszer összevetése miatt küldünk", () => {
+  it("az állampolgárság kiírva megy át, nem a wizard kódjával", () => {
+    const { payload } = buildIntakePayload(
+      alap({ beneficialOwners: [{ name: "Teszt Ember", effectiveShare: 50, indirect: false, natural: szemely({ nationality: "nemet" }), pep: NEM }] }),
+    );
+    assert.equal(payload.data.beneficialOwners[0].nationality, "Német");
+  });
+
+  it("közvetett tulajdonosnál megmondjuk, miért tér el az arány a cégjegyzéktől", () => {
+    const { payload } = buildIntakePayload(
+      alap({ beneficialOwners: [{ name: "Mögöttes Mária", effectiveShare: 100, indirect: true, natural: szemely(), pep: NEM }] }),
+    );
+    // A szerver a jogcímet nem nézi az összevetésnél, ezért a közvetett tulajdonosra eltérés-jelzés
+    // keletkezik. Ez várt kimenet - a megjegyzés mondja meg az okát.
+    assert.match(payload.data.company.registryMismatchNote, /közvetett tulajdonos/);
+    assert.ok(payload.data.company.registryMismatchNote.length <= 500);
+  });
+
+  it("csak közvetlen tulajdonosnál nincs ilyen megjegyzés - nem magyarázunk nem létező eltérést", () => {
+    const { payload } = buildIntakePayload(alap());
+    assert.equal("registryMismatchNote" in payload.data.company, false);
   });
 });

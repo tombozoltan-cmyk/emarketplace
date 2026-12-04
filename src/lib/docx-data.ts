@@ -382,7 +382,8 @@ export function beneficialOwnersOf(
  * - nobody reaches 25 per cent (and every share is known): the managing director is the beneficial owner (Pmt. 3. § 38. f), by hand.
  */
 /** A wizard PEP-lépésének három kérdése. Mindhárom "igen" ugyanazt jelenti az iratban: a tulajdonos a nyilatkozat szerint érintett. */
-export type PepDeclarationInput = { isPep?: boolean; isPepRelative?: boolean; isPepAssociate?: boolean };
+/** A `pepDetails` azért van itt, mert a ClientBoost-átadás szó szerint továbbadja - a flag-ek mellé tartozik. */
+export type PepDeclarationInput = { isPep?: boolean; isPepRelative?: boolean; isPepAssociate?: boolean; pepDetails?: string };
 
 /**
  * A PEP-nyilatkozat sablon-feltételének értéke: üres sztring = NEM érintett, "1" = érintett.
@@ -716,6 +717,16 @@ export const LEGAL_FORM_LABELS: Record<string, string> = {
  * The legal form is written once, as its label (never the code of the wizard: "kft", "other"): the name of a company already ends with it
  * ("... Kft."), so the form is added only when the name lacks it. A value that is not a code of the wizard is taken as it was typed.
  */
+/**
+ * A cég teljes neve, a cégformával együtt - UGYANAZ az érték, mint a `CEG_TELJES_NEV` tokené.
+ *
+ * Azért van kiemelve, mert a ClientBoost-átadás is ezt a nevet adja át: ha a kettő eltérne, az
+ * iratokon és a másik rendszerben más cégnév állna ugyanarról a beadványról.
+ */
+export function companyFullName(company: { name?: string; legalForm?: string } | undefined): string {
+  return [(company?.name || "").trim(), legalFormToAdd(company?.name, company?.legalForm)].filter(Boolean).join(" ");
+}
+
 function legalFormToAdd(name: string | undefined, legalForm: string | undefined): string {
   const code = (legalForm || "").trim();
   if (!code) return "";
@@ -760,7 +771,7 @@ export function buildDocxData(contract: DocxContractInput, helpers: DocxDataHelp
     // the legal form once ("... Kft. kft" before)
     CEG_FORMA: legalFormToAdd(company.name, company.legalForm),
     // the whole name of the company with its legal form once: what the new templates print where the document names the company
-    CEG_TELJES_NEV: [(company.name || "").trim(), legalFormToAdd(company.name, company.legalForm)].filter(Boolean).join(" "),
+    CEG_TELJES_NEV: companyFullName(company),
     // a company in formation has no registration and tax number yet: the contracts say so in both languages, the data sheet in Hungarian
     CEGJEGYZEKSZAM_SZOVEG: pending ? REGISTRATION_PENDING_BILINGUAL : (company.registrationNumber || "").trim(),
     ADOSZAM_SZOVEG: taxPending ? REGISTRATION_PENDING_BILINGUAL : (company.taxNumber || "").trim(),
