@@ -60,6 +60,7 @@ import { buildConditionalContext, replaceShortcodes } from "@/lib/contract-short
 import { fillOfficialPostalAuthPDF, type OfficialPostalAuthData } from "@/lib/pdf-generators/postal-authorization";
 import { idTypeLabel, uploadedDocumentLabel } from "@/lib/id-documents";
 import { CATEGORY_PEP, pickOwnerTemplate, planDownloads, type DownloadItem, type DownloadKind } from "@/lib/docx-selection";
+import { ClientBoostHandoverPanel } from "@/components/admin/ClientBoostHandoverPanel";
 import { OwnerChainEditor, OwnerChainSummary } from "@/components/owner-chain/OwnerChainEditor";
 import { PROVIDER_NAME, beneficialOwnersOf, buildDocxData, chainPepNotes, decisiveInfluenceNote, pepDeclarationOf, pepFlagOf, deliveryContractWarning, docxContractProblem, ownerDataAliases, packageDocuments, pepOwnersOf } from "@/lib/docx-data";
 
@@ -1095,6 +1096,13 @@ export default function ContractsPage() {
                 </Button>
               </div>
             </div>
+
+            {/* Adatátadás a ClientBoostnak (smartszékhely). Gombbal, nem magától: ez az egyetlen
+                pont, ahol ügyfél-adat elhagyja a rendszert. */}
+            <ClientBoostHandoverPanel
+              contract={selectedContract}
+              onUpdated={(mezo) => setSelectedContract({ ...selectedContract, clientboostIntake: mezo })}
+            />
 
             {/* Two Column Layout */}
             <div className="grid lg:grid-cols-2 gap-6">

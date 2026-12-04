@@ -14,6 +14,17 @@
  *   nem kerül - a mögötte álló ember kerül, `INDIRECT_OWNERSHIP` jogcímmel.
  */
 
+import {
+  OFFICE_ADDRESS,
+  beneficialOwnersOf,
+  companyFullName,
+  pepDeclarationOf,
+  type BeneficialOwner,
+  type ChainOwner,
+  type PepDeclarant,
+  type PepDeclarationInput,
+} from "./docx-data.ts";
+
 /** A ClientBoost tényleges tulajdonosi jogcímei. */
 export type IntakeInterestType =
   | "DIRECT_OWNERSHIP"
@@ -50,6 +61,42 @@ export type IntakeInput = {
   beneficialOwners: IntakeBeneficialOwner[];
   representative: { fullName?: string; idType?: string; idNumber?: string };
   locale?: string;
+};
+
+/**
+ * Amit egy wizard-beadványból az átadás használ. Szándékosan NEM a teljes `ContractData`:
+ * így látszik, hogy az átadás mit olvas, és a teszt is e nélkül a szerkezet nélkül megírható.
+ */
+export type IntakeContract = {
+  company?: { isNew?: boolean; name?: string; legalForm?: string; taxNumber?: string; mainActivity?: string };
+  contact?: { fullName?: string; email?: string; phone?: string };
+  owners?: {
+    type?: string;
+    ownershipPercent?: unknown;
+    pep?: PepDeclarationInput;
+    natural?: {
+      fullName?: string;
+      birthName?: string;
+      nationality?: string;
+      birthPlace?: string;
+      birthDate?: string;
+      address?: string;
+    };
+    legal?: { companyName?: string; listed?: boolean; owners?: ChainOwner[] };
+  }[];
+  representative?: {
+    fullName?: string;
+    birthName?: string;
+    nationality?: string;
+    birthPlace?: string;
+    birthDate?: string;
+    address?: string;
+    idType?: string;
+    idNumber?: string;
+  };
+  representativePep?: PepDeclarationInput;
+  pepDeclaration?: PepDeclarationInput;
+  decisiveInfluence?: { exists?: boolean; details?: string };
 };
 
 /** A hossz-korlátok a szerződésből. A szerver 400-at ad, de az üzenet nem tükrözi vissza az értéket. */
@@ -207,3 +254,156 @@ function dropUres<T extends Record<string, unknown>>(o: T): T {
 }
 
 const ures = (o: Record<string, unknown>) => Object.keys(dropUres(o)).length === 0;
+
+/* ------------------------------------------------------------------------------------------------
+ * A beadványból az intake bemenete
+ * ---------------------------------------------------------------------------------------------- */
+
+/**
+ * Egy wizard-beadványból összeállítja az intake bemenetét.
+ *
+ * Ez is tiszta függvény: se hálózat, se Firestore. Így a legkényesebb döntés - KI megy át
+ * tényleges tulajdonosként - tesztelhető, és egyetlen helyen dől el.
+ *
+ * ⚠ A jogcím-választás nem kényelmi kérdés. Három eset van, és a harmadikban szándékosan NEM
+ * adunk át senkit:
+ *
+ * 1. Van azonosított tényleges tulajdonos → mindegyik átmegy, `DIRECT_OWNERSHIP` vagy
+ *    `INDIRECT_OWNERSHIP` jogcímmel (a láncon átszámolt aránnyal).
+ * 2. Nincs 25%-os természetes személy, ÉS nincs nyitott ág → a Pmt. 3. § 38. f) szerint a vezető
+ *    tisztségviselő a tényleges tulajdonos, `SENIOR_OFFICER` jogcímmel.
+ * 3. Van NYITOTT ÁG (jegyzett anyacég, hiányzó lánc, a követett mélység vége) → a tényleges
+ *    tulajdonos nem hiányzik, hanem ISMERETLEN. A 38. f) csak valódi hiányra szól, ezért a
+ *    vezető tisztségviselő NEM léphet a helyére: ilyenkor üres a tömb, és a hiány megjegyzésként
+ *    látszik. A `SENIOR_OFFICER` itt rögzített HAMIS adat lenne a ClientBoost oldalán.
+ */
+export function intakeInputFromContract(contract: IntakeContract): {
+  input: IntakeInput;
+  problems: IntakeProblem[];
+} {
+  const problems: IntakeProblem[] = [];
+  const owners = contract.owners || [];
+  const { beneficialOwners: tenylegesek, unresolved } = beneficialOwnersOf(owners);
+
+  const kepviselo = contract.representative;
+  const egyezik = (a?: string, b?: string) => normalNev(a) !== "" && normalNev(a) === normalNev(b);
+
+  // MINDEN tag, a jogi személy is, a saját nevén. Az ügyvezetői jelölés abból derül ki, hogy a
+  // tag neve megegyezik a képviselő nevével - az űrlap külön nem kérdezi, ezért csak a biztos
+  // egyezésre mondjuk igaznak.
+  const members = owners.map((o) => ({
+    name: (o.type === "legal" ? o.legal?.companyName : o.natural?.fullName) || "",
+    ownershipPercentage: szamOrNull(o.ownershipPercent),
+    isManagingDirector: o.type !== "legal" && egyezik(o.natural?.fullName, kepviselo?.fullName),
+  }));
+  members.forEach((m, i) => {
+    if (!m.name.trim()) problems.push({ field: `${i + 1}. tag`, message: "nincs megadva a neve" });
+  });
+
+  const beneficialOwners: IntakeBeneficialOwner[] = tenylegesek.map((b) => {
+    // Közvetlen tagnál megvan a teljes személyes adat; a láncon állónál ma csak a név.
+    const kozvetlenAdat = b.indirect ? undefined : owners[b.ownerNumber - 1]?.natural;
+    const pep = pepDeclarationOf(contract, declarantOf(b));
+    return {
+      name: b.name,
+      effectiveShare: b.effectiveShare,
+      indirect: b.indirect,
+      natural: kozvetlenAdat
+        ? {
+            birthName: kozvetlenAdat.birthName,
+            nationality: kozvetlenAdat.nationality,
+            birthPlace: kozvetlenAdat.birthPlace,
+            birthDate: kozvetlenAdat.birthDate,
+            address: kozvetlenAdat.address,
+          }
+        : undefined,
+      pep,
+    };
+  });
+
+  if (tenylegesek.length === 0) {
+    if (unresolved.length > 0) {
+      // 3. eset: nem adunk át senkit. Ez nem elnézés, hanem a Pmt. 3. § 38. f) korlátja.
+      problems.push({
+        field: "beneficialOwners",
+        message:
+          `${unresolved.length} ágon nem derült ki, ki a tényleges tulajdonos (${unresolved.map((u) => u.path).join("; ")}). ` +
+          "A vezető tisztségviselő nem léphet a helyére (Pmt. 3. § 38. f) csak valódi hiányra szól), " +
+          "ezért egyetlen tényleges tulajdonos sem megy át - ezt az átvilágításnál kell tisztázni.",
+      });
+    } else if (kepviselo) {
+      // 2. eset: a vezető tisztségviselő a tényleges tulajdonos.
+      beneficialOwners.push({
+        name: kepviselo.fullName || "",
+        effectiveShare: null,
+        indirect: false,
+        interestTypeOverride: "SENIOR_OFFICER",
+        natural: {
+          birthName: kepviselo.birthName,
+          nationality: kepviselo.nationality,
+          birthPlace: kepviselo.birthPlace,
+          birthDate: kepviselo.birthDate,
+          address: kepviselo.address,
+        },
+        pep: pepDeclarationOf(contract, { kind: "representative", reason: "nincs-25-szazalekos" }),
+      });
+    }
+  }
+
+  // A 25% ALATTI meghatározó befolyás (Pmt. 3. § 38. b)): az ügyfél kijelentette, de a személy
+  // adatait az űrlap ma nem kéri be, ezért gépből nem tudjuk átadni.
+  if (contract.decisiveInfluence?.exists) {
+    problems.push({
+      field: "decisiveInfluence",
+      message:
+        "Az ügyfél 25% alatti meghatározó befolyást jelentett" +
+        (contract.decisiveInfluence.details ? ` ("${contract.decisiveInfluence.details}")` : "") +
+        ". Ez a személy is tényleges tulajdonos (Pmt. 3. § 38. b)), de az adatait az űrlap nem kéri be, " +
+        "ezért őt a ClientBoostban kézzel kell felvenni.",
+    });
+  }
+
+  const input: IntakeInput = {
+    companyFullName: companyFullName(contract.company),
+    company: {
+      isNew: contract.company?.isNew,
+      taxNumber: contract.company?.taxNumber,
+      mainActivity: contract.company?.mainActivity,
+    },
+    seat: OFFICE_ADDRESS,
+    contact: {
+      fullName: contract.contact?.fullName,
+      email: contract.contact?.email,
+      phone: contract.contact?.phone,
+    },
+    members,
+    beneficialOwners,
+    representative: {
+      fullName: kepviselo?.fullName,
+      idType: kepviselo?.idType,
+      idNumber: kepviselo?.idNumber,
+    },
+    locale: "hu",
+  };
+
+  return { input, problems };
+}
+
+/** A tényleges tulajdonos PEP-nyilatkozatának a helye: közvetlen tag, vagy a lánc egy eleme. */
+function declarantOf(b: BeneficialOwner): PepDeclarant {
+  return b.indirect
+    ? { kind: "chain", ownerNumber: b.ownerNumber, indexPath: b.indexPath, name: b.name }
+    : { kind: "owner", ownerNumber: b.ownerNumber };
+}
+
+/** Névösszehasonlításhoz: a sortörés, a dupla szóköz és a kis-nagybetű nem jelent más embert. */
+const normalNev = (n?: string) => (n || "").trim().replace(/\s+/g, " ").toLowerCase();
+
+/** A wizard a százalékot sztringként is tárolhatja. Értelmezhetetlen értékből `null` lesz, nem 0. */
+function szamOrNull(ertek: unknown): number | null {
+  if (typeof ertek === "number") return Number.isFinite(ertek) ? ertek : null;
+  const t = String(ertek ?? "").trim().replace(",", ".");
+  if (!t) return null;
+  const n = Number(t);
+  return Number.isFinite(n) ? n : null;
+}

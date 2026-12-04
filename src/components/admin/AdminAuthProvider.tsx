@@ -18,6 +18,7 @@ import {
   signInWithRedirect,
   signOut,
 } from "firebase/auth";
+import { adminEmails as adminEmailList } from "../../lib/admin-access";
 import { firestoreDb } from "../../lib/firebase";
 import { firebaseAuth } from "../../lib/firebase-auth";
 import { doc, onSnapshot } from "firebase/firestore";
@@ -33,19 +34,9 @@ type AdminAuthContextValue = {
 
 const AdminAuthContext = createContext<AdminAuthContextValue | null>(null);
 
-const defaultAdminEmails: string[] = [
-  "emarketplacekft@gmail.com",
-  "tombo.zoltan@gmail.com",
-];
-
-const parseAdminEmails = (raw: string | undefined): string[] => {
-  const parsed = (raw ?? "")
-    .split(",")
-    .map((email) => email.trim().toLowerCase())
-    .filter(Boolean);
-
-  return Array.from(new Set([...defaultAdminEmails, ...parsed]));
-};
+// A névsor az `admin-access.ts`-ben van, mert a szerveroldali ellenőrzés UGYANAZT a listát kell
+// hogy használja: két külön lista idővel elcsúszik, és akkor az egyik oldal átenged valakit, akit a
+// másik nem ismer.
 
 export function AdminAuthProvider({
   children,
@@ -56,10 +47,7 @@ export function AdminAuthProvider({
   const [firestoreChecked, setFirestoreChecked] = useState(false);
   const signInInProgress = useRef(false);
 
-  const adminEmails = useMemo(
-    () => parseAdminEmails(process.env.NEXT_PUBLIC_ADMIN_EMAILS),
-    [],
-  );
+  const adminEmails = useMemo(() => adminEmailList(process.env.NEXT_PUBLIC_ADMIN_EMAILS), []);
 
   const isInHardcodedList = useMemo(() => {
     const email = user?.email?.toLowerCase() ?? "";

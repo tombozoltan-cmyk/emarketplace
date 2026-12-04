@@ -253,6 +253,21 @@ export type ContractData = {
   // Generált dokumentumok
   generatedDocuments: GeneratedDocuments;
 
+  /**
+   * Mi indult el a ClientBoost (smartszékhely) felé. Azért tároljuk, mert az `Idempotency-Key` az
+   * adat lenyomatát is tartalmazza: javított adatnál ÚJ bekérés jön létre, és enélkül nem lenne
+   * nyoma, hogy a korábbi ott maradt piszkozatban.
+   */
+  clientboostIntake?: {
+    intakeId: string;
+    idempotencyKey: string;
+    state: "DRAFT" | "SUBMITTED" | "CLOSED";
+    startedAt?: Date;
+    startedBy?: string;
+    /** A lépések eredménye, ahogy a végpont visszaadta. Ügyfél-adatot nem tartalmaz. */
+    steps?: { step: string; ok: boolean; detail?: string }[];
+  };
+
   // Admin mezők
   reviewedBy?: string;
   reviewedAt?: Date;
