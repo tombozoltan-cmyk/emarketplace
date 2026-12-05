@@ -60,7 +60,8 @@ export type IntakeInput = {
   seat: string;
   contact: { fullName?: string; email?: string; phone?: string };
   /** MINDEN tag, a jogi személy is. */
-  members: { name: string; ownershipPercentage?: number | null; isManagingDirector: boolean }[];
+  /** `isLegalEntity` csak a megjegyzéshez kell, a beküldött törzsbe nem megy bele. */
+  members: { name: string; ownershipPercentage?: number | null; isManagingDirector: boolean; isLegalEntity?: boolean }[];
   beneficialOwners: IntakeBeneficialOwner[];
   representative: { fullName?: string; idType?: string; idNumber?: string };
   locale?: string;
@@ -255,16 +256,33 @@ export function buildIntakePayload(input: IntakeInput): {
    * tulajdonos neve egybeesik egy közvetlen tagéval, a szerver a mi EFFEKTÍV arányunkat a tag
    * KÖZVETLEN arányához hasonlítja. Ez a megjegyzés mondja meg az okát; a felület így "megmagyarázott"
    * eltérésként mutatja, nem elintézetlen ellentmondásként.
+   *
+   * A jogi személy tagról külön is szólunk. A szerver `BENEFICIAL_OWNER_MISSING` vizsgálata a
+   * cégjegyzéki tag típusát NEM nézi (Karmester mérte a saját kódjukon, 2026-12-05: a 100%-os kft.
+   * tagra rásül, és a válaszban KÉT eltérés-sor keletkezik). Az a sor azt javasolja az ügyintézőnek,
+   * hogy vegye fel tényleges tulajdonosként a kft-t - amit a Pmt. 3. § 38. kizár. A javításuk náluk
+   * van napirenden; addig ez a mondat az egyetlen, ami az ő felületükön megjelenik és megelőzheti,
+   * hogy valaki jogi személyt írjon be tényleges tulajdonosnak.
    */
   const vanKozvetett = beneficialOwners.some((b) => b.interestType === "INDIRECT_OWNERSHIP");
-  const registryMismatchNote = vanKozvetett
-    ? vag(
-        "A bejelentett tényleges tulajdonosok között közvetett tulajdonos is van. Az ő arányuk a tulajdonosi " +
-          "láncon átszámolt, effektív arány (Ptk. 8:2. § (4)), ezért eltér a cégjegyzékbe bejegyzett közvetlen " +
-          "tagok arányától, és a nevük nem is szerepel a cégjegyzékben.",
-        500,
-      )
-    : undefined;
+  const vanJogiTag = input.members.some((m) => m.isLegalEntity);
+  const registryMismatchNote =
+    vanKozvetett || vanJogiTag
+      ? vag(
+          [
+            vanKozvetett &&
+              "A bejelentett tényleges tulajdonosok között közvetett tulajdonos is van. Az ő arányuk a " +
+                "tulajdonosi láncon átszámolt, effektív arány (Ptk. 8:2. § (4)), ezért eltér a cégjegyzékbe " +
+                "bejegyzett közvetlen tagok arányától, és a nevük nem is szerepel a cégjegyzékben.",
+            vanJogiTag &&
+              "A cégjegyzékbe bejegyzett jogi személy tag a Pmt. 3. § 38. szerint NEM tényleges tulajdonos, " +
+                "ezért a tényleges tulajdonosok közé nem vehető fel - a rá vonatkozó hiányjelzés téves.",
+          ]
+            .filter(Boolean)
+            .join(" "),
+          500,
+        )
+      : undefined;
 
   // Az eljáró személy: ha ő maga is tényleges tulajdonos, a két helyet az indexe köti össze.
   const kepviseloNev = (input.representative.fullName || "").trim();
@@ -366,6 +384,7 @@ export function intakeInputFromContract(contract: IntakeContract): {
     // Négy tizedes: ennél többet a fogadó nyilvántartás csendben elkerekítene.
     ownershipPercentage: aranyOrNull(o.ownershipPercent),
     isManagingDirector: o.type !== "legal" && egyezik(o.natural?.fullName, kepviselo?.fullName),
+    isLegalEntity: o.type === "legal",
   }));
   members.forEach((m, i) => {
     if (!m.name.trim()) problems.push({ field: `${i + 1}. tag`, message: "nincs megadva a neve" });

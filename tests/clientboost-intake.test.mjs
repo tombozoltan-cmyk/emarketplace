@@ -244,7 +244,8 @@ describe("a beadványból az intake bemenete", () => {
     );
 
     assert.deepEqual(input.members, [
-      { name: "Anya Holding Kft.", ownershipPercentage: 100, isManagingDirector: false },
+      // Az `isLegalEntity` a megjegyzéshez kell, a beküldött törzsbe nem megy bele.
+      { name: "Anya Holding Kft.", ownershipPercentage: 100, isManagingDirector: false, isLegalEntity: true },
     ]);
     assert.equal(input.beneficialOwners.length, 1);
     assert.equal(input.beneficialOwners[0].name, "Mögöttes Mária");
@@ -434,9 +435,40 @@ describe("amit a másik rendszer összevetése miatt küldünk", () => {
     assert.ok(payload.data.company.registryMismatchNote.length <= 500);
   });
 
-  it("csak közvetlen tulajdonosnál nincs ilyen megjegyzés - nem magyarázunk nem létező eltérést", () => {
+  it("csak közvetlen, természetes személy tagnál nincs ilyen megjegyzés - nem magyarázunk nem létező eltérést", () => {
     const { payload } = buildIntakePayload(alap());
     assert.equal("registryMismatchNote" in payload.data.company, false);
+  });
+
+  it("jogi személy tagnál megmondjuk, hogy ő nem tényleges tulajdonos", () => {
+    // A szerver hiány-vizsgálata a cégjegyzéki tag TÍPUSÁT nem nézi (Karmester mérte a saját
+    // kódjukon, 2026-12-05), ezért a 100%-os kft. tagra "kimaradt tulajdonos" jelzés keletkezik.
+    // Az a jelzés azt javasolná, hogy a kft-t vegyék fel tényleges tulajdonosnak - a Pmt. 3. § 38.
+    // ezt kizárja. Ez a mondat jelenik meg az ő felületükön, és ez előzheti meg a téves felvételt.
+    const { payload } = buildIntakePayload(
+      alap({
+        members: [{ name: "Anya Holding Kft.", ownershipPercentage: 100, isManagingDirector: false, isLegalEntity: true }],
+        beneficialOwners: [{ name: "Mögöttes Mária", effectiveShare: 100, indirect: true, natural: szemely(), pep: NEM }],
+      }),
+    );
+    const megjegyzes = payload.data.company.registryMismatchNote;
+    // Mindkét eltérés-sorukra válaszol: a közvetett arányra és a jogi személy tagra.
+    assert.match(megjegyzes, /közvetett tulajdonos/);
+    assert.match(megjegyzes, /jogi személy tag/);
+    assert.match(megjegyzes, /Pmt\. 3\. § 38\./);
+    // A szerver 500 karakternél vág; a két mondat együtt sem érheti el.
+    assert.ok(megjegyzes.length <= 500, `${megjegyzes.length} karakter`);
+  });
+
+  it("jogi személy tag közvetett tulajdonos nélkül is kap magyarázatot", () => {
+    const { payload } = buildIntakePayload(
+      alap({
+        members: [{ name: "Anya Holding Kft.", ownershipPercentage: 100, isManagingDirector: false, isLegalEntity: true }],
+      }),
+    );
+    const megjegyzes = payload.data.company.registryMismatchNote;
+    assert.match(megjegyzes, /jogi személy tag/);
+    assert.equal(/közvetett tulajdonos/.test(megjegyzes), false);
   });
 });
 
