@@ -12,7 +12,6 @@ import {
   handoverAcceptance,
   handoverFilePlan,
   idempotencyKeyFor,
-  shareRoundingWarnings,
   type HandoverFile,
 } from "@/lib/clientboost-handover";
 import type { ContractData } from "@/lib/contract-types";
@@ -71,7 +70,6 @@ function tervez(contract: ContractData & { id: string }): Terv {
       ...torzsProblemak,
       ...fajlProblemak,
       ...elfogadasProblemak,
-      ...shareRoundingWarnings(input.beneficialOwners),
     ],
     files,
     acceptance,
