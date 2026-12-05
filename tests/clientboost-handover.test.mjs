@@ -160,11 +160,13 @@ describe("az idempotencia-kulcs", () => {
 });
 
 describe("a tulajdoni hányad pontossága", () => {
-  it("NEM kerekítünk előre: a mi oldalunkon a pontos arány a helyes adat", () => {
-    // A fogadó oldal 2026-12-05-ig egészre kerekített; a saját leképezésünkben akkor sem volt
-    // kerekítés, és most sem lehet. A Ptk. 8:2. § (4) effektív aránya rendszeresen tört szám.
+  it("a leképezés nem kerekít a maga feje szerint: a skála egy helyen áll", () => {
+    // A fogadó oldal 2026-12-05-ig EGÉSZRE kerekített; arra sem akkor, sem most nem kerekítünk
+    // előre. Amit a nyilvántartásuk skálája megkíván (négy tizedes), azt a SHARE_DECIMALS rendezi
+    // a lánc-számításban - a beküldés összeállítója saját kerekítést nem tartalmaz.
     const lekepezes = readFileSync(new URL("../src/lib/clientboost-intake.ts", import.meta.url), "utf8");
     assert.equal(/Math\.round\(/.test(lekepezes), false);
+    assert.ok(lekepezes.includes("roundShare"));
   });
 
   it("a fogadó oldal kerekítésére nincs többé figyelmeztetés a felületen", () => {

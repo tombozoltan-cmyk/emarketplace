@@ -209,6 +209,7 @@ export function idempotencyKeyFor(contractId: string, payload: unknown): string 
  * 2026-12-05 előtt indult átadás, ott a tört arányokból egész lett, és a fogadó oldalon kézzel kell
  * helyesbíteni - a pontos érték nálunk megvan, a szerződés rekordján.
  *
- * ⛔ Ami nem változott: mi SOHA nem kerekítünk előre. A Ptk. 8:2. § (4) szerinti effektív arány
- * rendszeresen tört szám, és nálunk a pontos érték a helyes adat. Erre külön próba is van.
+ * ⛔ Ami nem változott: EGÉSZRE soha nem kerekítünk, és a kerekítésüket nem kompenzáljuk. Amit a
+ * nyilvántartásuk skálája (négy tizedes) megkíván, azt a `SHARE_DECIMALS` egy helyen rendezi - úgy,
+ * hogy az iraton, a felületen és a bekérésben ugyanaz a szám áll. Erre külön próba is van.
  */

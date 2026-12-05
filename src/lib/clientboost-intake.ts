@@ -21,6 +21,7 @@ import {
   chainNodeAt,
   companyFullName,
   pepDeclarationOf,
+  roundShare,
   type BeneficialOwner,
   type ChainOwner,
   type PepDeclarant,
@@ -362,7 +363,8 @@ export function intakeInputFromContract(contract: IntakeContract): {
   // egyezésre mondjuk igaznak.
   const members = owners.map((o) => ({
     name: (o.type === "legal" ? o.legal?.companyName : o.natural?.fullName) || "",
-    ownershipPercentage: szamOrNull(o.ownershipPercent),
+    // Négy tizedes: ennél többet a fogadó nyilvántartás csendben elkerekítene.
+    ownershipPercentage: aranyOrNull(o.ownershipPercent),
     isManagingDirector: o.type !== "legal" && egyezik(o.natural?.fullName, kepviselo?.fullName),
   }));
   members.forEach((m, i) => {
@@ -472,6 +474,12 @@ function declarantOf(b: BeneficialOwner): PepDeclarant {
 const normalNev = (n?: string) => (n || "").trim().replace(/\s+/g, " ").toLowerCase();
 
 /** A wizard a százalékot sztringként is tárolhatja. Értelmezhetetlen értékből `null` lesz, nem 0. */
+/** A tulajdoni hányad a nyilvántartható négy tizedesre kerekítve (ld. `SHARE_DECIMALS`). */
+function aranyOrNull(ertek: unknown): number | null {
+  const n = szamOrNull(ertek);
+  return n === null ? null : roundShare(n);
+}
+
 function szamOrNull(ertek: unknown): number | null {
   if (typeof ertek === "number") return Number.isFinite(ertek) ? ertek : null;
   const t = String(ertek ?? "").trim().replace(",", ".");

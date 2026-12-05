@@ -411,3 +411,43 @@ describe("a lánc végén álló tulajdonos adatai", () => {
     assert.equal(adat.CEG_NEV, "Teszt Kft.");
   });
 });
+
+describe("a tulajdoni hányad tizedesjegyei", () => {
+  // A fogadó nyilvántartás DECIMAL(7,4), és a bekérés útján a negyedik tizedes alatti részt
+  // csendben elkerekíti. Ha mi többel számolnánk, az AML-irat és a nyilvántartás KÉT számot
+  // mondana ugyanarra a tulajdonosra. Ezért nálunk is négy tizedes - ld. SHARE_DECIMALS.
+  it("a kétszintű lánc hat tizedesű szorzatát négyre kerekíti", () => {
+    // 70,33% x 45,57% = 32,049381% - két kéttizedesű számból hat tizedes, ez a gyakori eset.
+    const e = beneficialOwnersOf([ceg("Köztes Kft.", 70.33, { owners: [lancTag("Mögöttes Mária", 45.57)] })]);
+    assert.equal(aranyOf(e, "Mögöttes Mária"), 32.0494);
+  });
+
+  it("a közvetlen tag beírt aránya sem megy át négy tizedesnél pontosabban", () => {
+    const e = beneficialOwnersOf([szemely("Pontos Péter", 33.333333)]);
+    assert.equal(aranyOf(e, "Pontos Péter"), 33.3333);
+  });
+
+  it("a több ágon összeadott arány is négy tizedesen marad", () => {
+    const e = beneficialOwnersOf([
+      ceg("Egyik Kft.", 70.33, { owners: [lancTag("Kettős Károly", 45.57)] }),
+      ceg("Másik Kft.", 20.1, { owners: [lancTag("Kettős Károly", 50)] }),
+    ]);
+    // 32,0494 + 10,05. A lebegőpontos összeadás itt nem szemetel, de a kerekítés az összegen is
+    // ott van, mert négy tizedesű számok összege is adhat hosszú törtet.
+    assert.equal(aranyOf(e, "Kettős Károly"), 42.0994);
+  });
+
+  it("a küszöböt a KEREKÍTETT értékre alkalmazza - a kiírt és az eldöntött szám ugyanaz", () => {
+    // 50% x 49,99994% = 24,99997%, felkerekítve 25,0000%: tényleges tulajdonos lesz. A 0,00005
+    // százalékpontos hiba a BEFOGADÓ irányba téved, ami az átvilágításnál a biztonságos.
+    const e = beneficialOwnersOf([ceg("Hajszál Kft.", 50, { owners: [lancTag("Határ Hanna", 49.99994)] })]);
+    assert.equal(aranyOf(e, "Határ Hanna"), PEP_MIN_SHARE);
+    assert.deepEqual(nevek(e), ["Határ Hanna"]);
+  });
+
+  it("a teljes befolyás átszállásán (Ptk. 8:2. § (4)) nem változtat a kerekítés", () => {
+    // 60% > 50%, tehát a köztes cég 30,1234%-a TELJES EGÉSZÉBEN átszáll, szorzás nélkül.
+    const e = beneficialOwnersOf([ceg("Köztes Kft.", 30.1234, { owners: [lancTag("Többségi Tamás", 60)] })]);
+    assert.equal(aranyOf(e, "Többségi Tamás"), 30.1234);
+  });
+});

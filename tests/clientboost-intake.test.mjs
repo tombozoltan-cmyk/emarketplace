@@ -499,3 +499,65 @@ describe("a lánc végén álló tulajdonos adata eljut a bekérésbe", () => {
     assert.equal(input.beneficialOwners[0].indirect, false);
   });
 });
+
+describe("egy szám áll az iraton és a bekérésben", () => {
+  // A fogadó nyilvántartás (DECIMAL(7,4)) a negyedik tizedes alatti részt csendben elkerekíti.
+  // Ha mi ennél pontosabb számot adnánk át, az átvilágítási adatlapon és a PEP-nyilatkozaton
+  // más arány állna, mint az ő nyilvántartásában. Ezért a láncon számolt arány már nálunk is
+  // négy tizedes - és amit átadunk, azon már nincs mit kerekíteniük.
+  const lancos = () =>
+    beadvany({
+      owners: [
+        {
+          type: "legal",
+          ownershipPercent: 70.33,
+          legal: {
+            companyName: "Köztes Kft.",
+            owners: [
+              {
+                type: "natural",
+                ownershipPercent: 45.57,
+                name: "Mögöttes Mária",
+                natural: {
+                  nationality: "magyar",
+                  birthPlace: "Tesztváros",
+                  birthDate: "1975-04-11",
+                  address: "1234 Tesztváros, Példa utca 3.",
+                },
+                pep: NEM,
+              },
+            ],
+          },
+        },
+      ],
+      representative: szemelyAdat("Ügyvezető Ödön"),
+    });
+
+  it("a hat tizedesű szorzat négy tizedessel megy át, ugyanazzal a számmal, amit az irat kiír", () => {
+    const { input, problems } = intakeInputFromContract(lancos());
+    assert.deepEqual(problems, []);
+    // Az iratok ezt a számot írják ki (TULAJDONOS_ARANY = String(effectiveShare)).
+    assert.equal(input.beneficialOwners[0].effectiveShare, 32.0494);
+
+    const { payload, problems: torzsProblemak } = buildIntakePayload(input);
+    assert.deepEqual(torzsProblemak, []);
+    // És pontosan ez megy át - nem 32,049381, amiből náluk 32,0494 lenne.
+    assert.equal(payload.data.beneficialOwners[0].ownershipPercentage, 32.0494);
+    assert.equal(String(payload.data.beneficialOwners[0].ownershipPercentage).split(".")[1].length, 4);
+  });
+
+  it("a tagok aránya is a nyilvántartható négy tizedesen megy át", () => {
+    const { input } = intakeInputFromContract(
+      beadvany({
+        owners: [
+          { type: "natural", ownershipPercent: 66.666666, natural: szemelyAdat("Kovács János"), pep: NEM },
+          { type: "natural", ownershipPercent: 33.333334, natural: szemelyAdat("Szabó Éva"), pep: NEM },
+        ],
+      }),
+    );
+    assert.deepEqual(
+      input.members.map((m) => m.ownershipPercentage),
+      [66.6667, 33.3333],
+    );
+  });
+});
