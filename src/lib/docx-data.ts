@@ -187,6 +187,34 @@ function shareOf(value: unknown): number | null {
 }
 
 /**
+ * A tulajdoni hányad tizedesjegyei. NÉGY, és ez nem szépészeti döntés.
+ *
+ * A smartszékhely nyilvántartása `DECIMAL(7,4)`, és a bekérés útján a négy tizedesjegy alatti részt
+ * CSENDBEN, hibajelzés nélkül kerekíti el (`roundOwnershipPercentage`; a ClientBoostot vivő session
+ * mérte a saját kódjukon 2026-12-05-én). A felületi útjuk ugyanezt elutasítja.
+ *
+ * Miért számít: egy kétszintű láncban két kéttizedesű szám szorzata HAT tizedesjegyű (40,25% x
+ * 30,50% = 12,27625%), tehát ez a gyakori eset, nem a kivétel. Ha mi hat tizedessel számolnánk, az
+ * átvilágítási adatlapon és a PEP-nyilatkozaton 12,27625% állna, a nyilvántartásukban 12,2763%:
+ * ugyanarra a tulajdonosra KÉT szám. Az AML-iratnak és a nyilvántartásnak egyezni kell.
+ *
+ * Ezért nálunk is négy tizedes a számolt arány, ÉS a küszöböt is a kerekített értékre alkalmazzuk -
+ * így a kiírt, az eldöntött és az átadott szám ugyanaz. Mellékhatás, amit vállalunk: egy 24,99996%
+ * felkerekítve 25,0000%, tehát tényleges tulajdonos lesz. A 0,00005 százalékpontos hibából ez az
+ * egyetlen érdemi következmény, és a befogadó irányba téved, ami az átvilágításnál a biztonságos.
+ *
+ * Ha egyszer több tizedes kellene, az az ő oldalukon migráció (a `precision` is mozdulna), tehát
+ * nem egyoldalú döntés: előre szólnak, ha a skálán változtatnak.
+ */
+export const SHARE_DECIMALS = 4;
+
+/** A tulajdoni hányad kerekítése a nyilvántartható négy tizedesre. */
+export function roundShare(value: number): number {
+  const skala = 10 ** SHARE_DECIMALS;
+  return Math.round(value * skala) / skala;
+}
+
+/**
  * Meddig követjük a tulajdonosi láncot. A gazda döntése (2026-11-28): a HARMADIK cég után már
  * nem kérdezünk tovább szintet, hanem megnevezteti a tényleges tulajdonost. Ez jobb, mint
  * visszaesni a vezető tisztségviselőre: ott valaki kimondja, ki az, itt csak közelítenénk.
@@ -259,7 +287,7 @@ export type BeneficialOwner = {
 function indirectInfluence(koztesBefolyas: number | null, reszesedes: number | null): number | null {
   if (koztesBefolyas === null || reszesedes === null) return null;
   if (reszesedes > 50) return koztesBefolyas;
-  return Math.round(((koztesBefolyas * reszesedes) / 100) * 1e6) / 1e6;
+  return roundShare((koztesBefolyas * reszesedes) / 100);
 }
 
 /**
@@ -349,15 +377,16 @@ export function beneficialOwnersOf(
     const szam = index + 1;
     const gyoker = `${szam}. tulajdonos`;
     const arany = shareOf(owner.ownershipPercent);
+    const kerekitett = arany === null ? null : roundShare(arany);
     if (owner.type !== "legal") {
-      talalt.push({ path: gyoker, name: (owner.natural?.fullName || "").trim(), effectiveShare: arany, indirect: false, ownerNumber: szam, indexPath: [] });
+      talalt.push({ path: gyoker, name: (owner.natural?.fullName || "").trim(), effectiveShare: kerekitett, indirect: false, ownerNumber: szam, indexPath: [] });
       return;
     }
     // A közvetlen tag befolyása a saját részesedése: itt még nincs köztes jogi személy, tehát a
     // Ptk. 8:2. § (4) "felét meghaladó" szabálya nem alkalmazható rá.
     bejar(
       { type: "legal", ownershipPercent: owner.ownershipPercent, name: owner.legal?.companyName, listed: owner.legal?.listed, owners: owner.legal?.owners },
-      arany,
+      kerekitett,
       gyoker,
       0,
       szam,
@@ -385,7 +414,8 @@ export function beneficialOwnersOf(
       continue;
     }
     const ismeretlen = tagok.some((t) => t.effectiveShare === null);
-    const osszeg = ismeretlen ? null : tagok.reduce((sum, t) => sum + (t.effectiveShare || 0), 0);
+    // A lebegőpontos összeadás 12,2763 + 10,0001 helyett 22,276400000000002-t is adhat.
+    const osszeg = ismeretlen ? null : roundShare(tagok.reduce((sum, t) => sum + (t.effectiveShare || 0), 0));
     notes.push(`"${tagok[0].name}" több ágon is szerepel (${tagok.map((t) => t.path).join("; ")}), ezért az arányaikat összeadtuk${osszeg === null ? "" : ` (${osszeg}%)`}. Ellenőrizd, hogy tényleg ugyanarról a személyről van-e szó.`);
     // Az ÖSSZEVONT személy válaszát az ELSŐ előfordulás helyén tároljuk: egy ember egyszer
     // nyilatkozik, akárhány ágon szerepel.

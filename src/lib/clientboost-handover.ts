@@ -194,42 +194,22 @@ export function idempotencyKeyFor(contractId: string, payload: unknown): string 
 }
 
 /* ------------------------------------------------------------------------------------------------
- * IDEIGLENES: a fogadó oldal kerekítése
+ * LEZÁRVA: a fogadó oldal kerekítése (2026-12-04 - 2026-12-05)
  * ---------------------------------------------------------------------------------------------- */
 
 /**
- * ⚠ A ClientBoost a JÓVÁHAGYÁSKOR egészre kerekíti a részesedést.
+ * A ClientBoost 2026-12-05-ig a JÓVÁHAGYÁSKOR egészre kerekítette a tulajdoni hányadot
+ * (`owners.ownership_percentage`: `int`), ezért a felületen minden tört arányra figyelmeztettünk.
  *
- * Mérve a ClientBoost oldalán, 2026-12-04-én (`customer-intake-approval.service.ts`, `Math.round`,
- * és az `owner.entity.ts` `int` oszlopa). A bekérés maga a tört arányt hibátlanul elfogadja és
- * visszaadja - a veszteség ott keletkezik, ahol a bekérésből ügyfél lesz. Tehát 27,5% a másik
- * rendszer ügyfél-rekordjában 28% lesz.
+ * A javításuk kint van: az oszlop `DECIMAL(7,4)`, a kerekítés kivéve, tehát a 27,5% marad 27,5%.
+ * Ezt a ClientBoostot vivő session mérte a saját éles rendszerén 2026-12-05-én; a mi oldalunkról
+ * nem tudjuk ellenőrizni, csak az átadott adaton látszik. Ezért szűnt meg a figyelmeztetés.
  *
- * Miért számít nekünk külön: nálunk a tört arány NEM ritkaság, hanem a fő eset. A Ptk. 8:2. § (4)
- * szerinti effektív arány a láncon átszámolt érték, és ez rendszeresen tört szám.
+ * Amit a migráció NEM javít: a korábban már kerekítve ÁTVETT adat nem áll vissza magától. Ha
+ * 2026-12-05 előtt indult átadás, ott a tört arányokból egész lett, és a fogadó oldalon kézzel kell
+ * helyesbíteni - a pontos érték nálunk megvan, a szerződés rekordján.
  *
- * ⛔ Ezt NEM mi javítjuk, és NEM kerekítünk előre: a mi oldalunkon a pontos arány a helyes adat, és
- * egy előre kerekített érték ugyanazt a hibát rögzítené, csak nálunk is. Amit tehetünk: szólunk az
- * ügyintézőnek, hogy a jóváhagyás után helyesbíteni kell.
- *
- * A ClientBoost javítása (DECIMAL migráció + a kerekítés kivétele) 2026-12-18-ra ígért.
- * ⚙ AMIKOR A JAVÍTÁS ÉLESBEN VAN, ezt a kapcsolót kell hamisra állítani - a dátum magától nem
- * kapcsolja ki, mert ha a javítás csúszik, a néma elhallgatás rosszabb lenne, mint a felesleges szó.
+ * ⛔ Ami nem változott: EGÉSZRE soha nem kerekítünk, és a kerekítésüket nem kompenzáljuk. Amit a
+ * nyilvántartásuk skálája (négy tizedes) megkíván, azt a `SHARE_DECIMALS` egy helyen rendezi - úgy,
+ * hogy az iraton, a felületen és a bekérésben ugyanaz a szám áll. Erre külön próba is van.
  */
-export const CLIENTBOOST_ROUNDS_SHARES = true;
-
-/** A tört arányú tulajdonosok, akiknél a jóváhagyás után helyesbíteni kell. */
-export function shareRoundingWarnings(
-  beneficialOwners: { name: string; effectiveShare: number | null }[],
-): IntakeProblem[] {
-  if (!CLIENTBOOST_ROUNDS_SHARES) return [];
-  return beneficialOwners
-    .filter((b) => b.effectiveShare !== null && !Number.isInteger(b.effectiveShare))
-    .map((b) => ({
-      field: b.name || "tényleges tulajdonos",
-      message:
-        `az aránya ${String(b.effectiveShare).replace(".", ",")}%, a smartszékhely viszont a jóváhagyáskor ` +
-        `egészre kerekít (${Math.round(b.effectiveShare as number)}%). A bekérésben a pontos érték marad; ` +
-        "a jóváhagyás után ott kézzel kell helyesbíteni. (A javításuk 2026-12-18-ra ígért.)",
-    }));
-}

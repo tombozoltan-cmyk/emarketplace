@@ -3,13 +3,11 @@ import { readFileSync } from "node:fs";
 import { describe, it } from "node:test";
 
 import {
-  CLIENTBOOST_ROUNDS_SHARES,
   allowedFileUrl,
   handoverAcceptance,
   handoverFilePlan,
   idempotencyKeyFor,
   payloadFingerprint,
-  shareRoundingWarnings,
   stableStringify,
 } from "../src/lib/clientboost-handover.ts";
 
@@ -161,33 +159,23 @@ describe("az idempotencia-kulcs", () => {
   });
 });
 
-describe("a fogadó oldal kerekítése (ideiglenes, 2026-12-04 óta)", () => {
-  it("tört aránynál szól, és megmondja, mi lesz belőle a jóváhagyás után", () => {
-    const uzenetek = shareRoundingWarnings([{ name: "Mögöttes Mária", effectiveShare: 27.5 }]);
-    assert.equal(uzenetek.length, 1);
-    assert.match(uzenetek[0].message, /27,5%/);
-    assert.match(uzenetek[0].message, /28%/);
+describe("a tulajdoni hányad pontossága", () => {
+  it("a leképezés nem kerekít a maga feje szerint: a skála egy helyen áll", () => {
+    // A fogadó oldal 2026-12-05-ig EGÉSZRE kerekített; arra sem akkor, sem most nem kerekítünk
+    // előre. Amit a nyilvántartásuk skálája megkíván (négy tizedes), azt a SHARE_DECIMALS rendezi
+    // a lánc-számításban - a beküldés összeállítója saját kerekítést nem tartalmaz.
+    const lekepezes = readFileSync(new URL("../src/lib/clientboost-intake.ts", import.meta.url), "utf8");
+    assert.equal(/Math\.round\(/.test(lekepezes), false);
+    assert.ok(lekepezes.includes("roundShare"));
   });
 
-  it("egész aránynál és ismeretlen aránynál hallgat - nincs mit helyesbíteni", () => {
-    assert.deepEqual(
-      shareRoundingWarnings([
-        { name: "Egész Elek", effectiveShare: 50 },
-        { name: "Ismeretlen Ilona", effectiveShare: null },
-      ]),
-      [],
+  it("a fogadó oldal kerekítésére nincs többé figyelmeztetés a felületen", () => {
+    // A javításuk (DECIMAL(7,4), a kerekítés kivéve) 2026-12-05-én kint volt, mérve az ő oldalukon.
+    const panel = readFileSync(
+      new URL("../src/components/admin/ClientBoostHandoverPanel.tsx", import.meta.url),
+      "utf8",
     );
-  });
-
-  it("a kapcsoló kézzel kapcsolódik ki, nem dátum szerint", () => {
-    // Ha a javításuk csúszik, a néma elhallgatás rosszabb lenne, mint a felesleges szó.
-    assert.equal(typeof CLIENTBOOST_ROUNDS_SHARES, "boolean");
-  });
-
-  it("NEM kerekítünk előre: a mi oldalunkon a pontos arány a helyes adat", () => {
-    const forras = readFileSync(new URL("../src/lib/clientboost-handover.ts", import.meta.url), "utf8");
-    // Csak a figyelmeztetés szövegében szerepelhet kerekítés, a leképezésben nem.
-    assert.equal(/Math\.round\(/.test(readFileSync(new URL("../src/lib/clientboost-intake.ts", import.meta.url), "utf8")), false);
-    assert.ok(forras.includes("CLIENTBOOST_ROUNDS_SHARES"));
+    assert.equal(panel.includes("shareRoundingWarnings"), false);
+    assert.equal(panel.includes("CLIENTBOOST_ROUNDS_SHARES"), false);
   });
 });
