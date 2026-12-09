@@ -59,11 +59,16 @@ export class ClientBoostApiError extends Error {
   readonly status: number;
   readonly code: string;
   /**
-   * A hiányolt mezők ÚTVONALAI (pl. `beneficialOwners[1].birthDate`), ha a szerver megadta.
+   * A kifogásolt mezők ÚTVONALAI (pl. `beneficialOwners[1].birthDate`), ha a szerver megadta.
+   *
+   * ⚠ NEM feltétlenül HIÁNYZÓ mező. A szerver `forbidNonWhitelisted` módban validál, tehát az
+   * ISMERETLEN kulcsot is elutasítja - és akkor a mező éppenhogy ott van, csak rossz néven.
+   * A felirat korábban "hiányzó mezők" volt, és egy `seat.line` / `seat.line1` névütközésnél
+   * pontosan az ellenkezőjébe vitte a hibakeresést (2026-12-09).
    *
    * Ez az egyetlen dolog, amit a hibatörzsből átveszünk, és csak szigorú alakra: mezőnév-útvonal,
    * érték nélkül. Egy útvonal nem mond semmit az ügyfélről, viszont enélkül az ügyintéző csak annyit
-   * látna, hogy "hiányos", azt nem, hogy mi.
+   * látna, hogy "hibás", azt nem, hogy hol.
    */
   readonly fields: string[];
 
@@ -72,7 +77,7 @@ export class ClientBoostApiError extends Error {
       `ClientBoost Agent API hiba: HTTP ${status}` +
         (code ? ` (${code})` : "") +
         (hint ? ` - ${hint}` : "") +
-        (fields.length > 0 ? ` - hiányzó mezők: ${fields.join(", ")}` : ""),
+        (fields.length > 0 ? ` - hibás vagy ismeretlen mező: ${fields.join(", ")}` : ""),
     );
     this.name = "ClientBoostApiError";
     this.status = status;
