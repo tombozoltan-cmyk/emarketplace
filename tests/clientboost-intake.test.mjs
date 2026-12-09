@@ -39,16 +39,30 @@ describe("a cím szétszedése", () => {
     assert.deepEqual(splitAddress("1064 Budapest, Izabella utca 68/b."), {
       zip: "1064",
       city: "Budapest",
-      line: "Izabella utca 68/b.",
+      line1: "Izabella utca 68/b.",
     });
   });
 
   it("ismeretlen alakot nem csonkít értelmetlenné, hanem egy sorként adja át", () => {
-    assert.deepEqual(splitAddress("Hauptstrasse 12, Wien"), { line: "Hauptstrasse 12, Wien" });
+    assert.deepEqual(splitAddress("Hauptstrasse 12, Wien"), { line1: "Hauptstrasse 12, Wien" });
   });
 
   it("üres címből üres eredmény - nem találunk ki irányítószámot", () => {
     assert.deepEqual(splitAddress(""), {});
+  });
+
+  it("a mező neve line1, nem line - különben a beküldés 400-zal elbukik", () => {
+    // A ClientBoost ugyanazt a mezőt két néven ismeri: kiolvasásnál `line`, BEKÜLDÉSNÉL `line1`.
+    // A beküldés forbidNonWhitelisted módban validál, tehát a `line` nem elnézett többlet, hanem
+    // azonnali 400 - 2026-12-09-én egy valódi átadás bukott el rajta.
+    const kulcsok = Object.keys(splitAddress("1064 Budapest, Izabella utca 68/b.")).sort();
+    assert.deepEqual(kulcsok, ["city", "line1", "zip"]);
+    assert.equal(kulcsok.includes("line"), false);
+  });
+
+  it("a beküldött törzsben is line1 áll a székhelynél", () => {
+    const { payload } = buildIntakePayload(alap());
+    assert.deepEqual(Object.keys(payload.data.company.seat).sort(), ["city", "line1", "zip"]);
   });
 });
 
@@ -102,7 +116,16 @@ describe("a törzs felépítése", () => {
     assert.equal(c.kind, "EXISTING");
     assert.equal(c.name, "Teszt Próba Kft.");
     assert.equal(c.taxNumber, "12345678-2-42");
-    assert.deepEqual(c.seat, { zip: "1064", city: "Budapest", line: "Izabella utca 68/b." });
+    assert.deepEqual(c.seat, { zip: "1064", city: "Budapest", line1: "Izabella utca 68/b." });
+  });
+
+  it("az idRenewal szekciót SOHA nem küldjük - a gépi úton tiltott", () => {
+    // A ClientBoostban létezik `data.idRenewal`, de a gépi beküldésből SZÁNDÉKOSAN tiltott: nem
+    // "ismeretlen mező" hibát ad, hanem külön elutasítást ("This section cannot be set").
+    // Mérte a ClientBoostot vivő session a saját kódjukon, 2026-12-09. Ha egyszer lesz nálunk
+    // okmány-megújítási adat, ez a próba emlékeztet rá, hogy nem ezen az úton megy át.
+    const { payload } = buildIntakePayload(alap());
+    assert.equal("idRenewal" in payload.data, false);
   });
 
   it("alakuló cégnél FORMING", () => {

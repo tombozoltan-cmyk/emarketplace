@@ -323,7 +323,7 @@ describe("a hibatörzsből átvett mezőnevek", () => {
         }),
       (e) => {
         assert.deepEqual(e.fields, ["beneficialOwners[1].birthDate", "actingPerson.documentNumber"]);
-        assert.match(e.message, /hiányzó mezők/);
+        assert.match(e.message, /hibás vagy ismeretlen mező/);
         return true;
       },
     );

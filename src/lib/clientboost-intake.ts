@@ -113,7 +113,7 @@ const KORLAT = {
   residence: 500,
   zip: 10,
   city: 100,
-  line: 200,
+  line1: 200,
   pepDetails: 2000,
   documentNumber: 100,
   /** A ClientBoost darabszám-korlátai. A két tömb NEM ugyanaz, és a korlátjuk sem. */
@@ -129,13 +129,26 @@ const KORLAT = {
  */
 const ARANY_KOTELEZO: readonly IntakeInterestType[] = ["DIRECT_OWNERSHIP", "INDIRECT_OWNERSHIP", "VOTING_RIGHT"];
 
-/** Egy magyar cím szétszedése irányítószámra, településre és a maradékra. */
-export function splitAddress(cim: string): { zip?: string; city?: string; line?: string } {
+/**
+ * Egy magyar cím szétszedése irányítószámra, településre és a maradékra.
+ *
+ * ⚠ A harmadik mező neve `line1`, NEM `line`. A ClientBoost Agent API ugyanazt a mezőt két néven
+ * ismeri, irányonként (Karmester mérte a saját kódjukon, 2026-12-09):
+ *   - KIOLVASÁS (`GET /agent-api/customers`): `seat.line`
+ *   - BEKÜLDÉS (`POST /agent-api/intake`): `seat.line1`
+ * Mi csak beküldünk, tehát nálunk mindig `line1` a helyes. A beküldés `forbidNonWhitelisted`
+ * módban validál, ezért a `line` nem "elnézett többlet", hanem AZONNALI 400 - az egész átadás
+ * elbukik tőle. A `zip` és a `city` neve mindkét irányban ugyanaz.
+ *
+ * Ők aliasznak felveszik majd a `line`-t is, de a kanonikus név a `line1` marad, tehát ez a
+ * megoldás a javításuk után is helyes.
+ */
+export function splitAddress(cim: string): { zip?: string; city?: string; line1?: string } {
   const t = (cim || "").trim();
   if (!t) return {};
   const m = t.match(/^(\d{4})\s+([^,]+?)\s*,\s*(.+)$/);
-  if (!m) return { line: t.slice(0, KORLAT.line) };
-  return { zip: m[1], city: m[2].trim().slice(0, KORLAT.city), line: m[3].trim().slice(0, KORLAT.line) };
+  if (!m) return { line1: t.slice(0, KORLAT.line1) };
+  return { zip: m[1], city: m[2].trim().slice(0, KORLAT.city), line1: m[3].trim().slice(0, KORLAT.line1) };
 }
 
 /** A wizard okmánytípusa a ClientBoost enumjára. Ismeretlennél OTHER, mert a hiány is adat. */
