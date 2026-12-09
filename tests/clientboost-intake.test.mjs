@@ -119,6 +119,15 @@ describe("a törzs felépítése", () => {
     assert.deepEqual(c.seat, { zip: "1064", city: "Budapest", line1: "Izabella utca 68/b." });
   });
 
+  it("az idRenewal szekciót SOHA nem küldjük - a gépi úton tiltott", () => {
+    // A ClientBoostban létezik `data.idRenewal`, de a gépi beküldésből SZÁNDÉKOSAN tiltott: nem
+    // "ismeretlen mező" hibát ad, hanem külön elutasítást ("This section cannot be set").
+    // Mérte a ClientBoostot vivő session a saját kódjukon, 2026-12-09. Ha egyszer lesz nálunk
+    // okmány-megújítási adat, ez a próba emlékeztet rá, hogy nem ezen az úton megy át.
+    const { payload } = buildIntakePayload(alap());
+    assert.equal("idRenewal" in payload.data, false);
+  });
+
   it("alakuló cégnél FORMING", () => {
     const { payload } = buildIntakePayload(alap({ company: { isNew: true } }));
     assert.equal(payload.data.company.kind, "FORMING");
