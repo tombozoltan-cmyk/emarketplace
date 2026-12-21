@@ -18,6 +18,11 @@ export type LegalVersion = {
    * szerződéshez tartozó szövegváltozat utólag is változatlanul visszakereshető.
    */
   pdf: Record<LegalLanguage, string | null>;
+  /**
+   * Az archív (már nem hatályos) szövegváltozat oldala nyelvenként. Hiányzik, ha a verzióhoz nincs
+   * külön szöveg-oldal (a hatályos verzió az `path`-on él, az 1.0-hoz nincs szöveg a kódban).
+   */
+  archivePath?: Record<LegalLanguage, string>;
 };
 
 export type LegalDocumentMeta = {
@@ -28,19 +33,35 @@ export type LegalDocumentMeta = {
   versions: LegalVersion[];
 };
 
+/**
+ * Az ÁSZF/GTC 3.1 hatálybalépésének napja: EGYETLEN hely. A hatályt az élesítés napja dönti el, nem
+ * ez a dátum: a `currentLegalVersion()` a `supersededOn === null` verziót adja, és a wizard attól a
+ * pillanattól menti az új szerződésekhez a 3.1 hivatkozást, hogy ez a kód élesedik. Ha az élesítés
+ * csúszik, merge ELŐTT ezt az egy dátumot kell átírni (a 3.0 hatályvesztése ugyanezt a dátumot használja).
+ */
+const TERMS_3_1_EFFECTIVE_FROM = "2026-12-22";
+
 export const LEGAL_DOCUMENTS: Record<LegalDocumentKind, LegalDocumentMeta> = {
   terms: {
     kind: "terms",
     path: { hu: "/aszf", en: "/en/terms" },
     versions: [
       {
+        version: "3.1",
+        effectiveFrom: TERMS_3_1_EFFECTIVE_FROM,
+        supersededOn: null,
+        // Még nincs közzétett PDF: külön lépésben készül. A fájlneve új lesz, a 3.0-ét nem írjuk felül.
+        pdf: { hu: null, en: null },
+      },
+      {
         version: "3.0",
         effectiveFrom: "2026-01-01",
-        supersededOn: null,
+        supersededOn: TERMS_3_1_EFFECTIVE_FROM,
         pdf: {
           hu: "aszf-v3.0-2026-01-01.pdf",
           en: "gtc-v3.0-2026-01-01-en.pdf",
         },
+        archivePath: { hu: "/aszf/3.0", en: "/en/terms/3.0" },
       },
       {
         version: "1.0",
@@ -80,6 +101,11 @@ export function currentLegalVersion(kind: LegalDocumentKind): LegalVersion {
 export function legalPdfUrl(version: LegalVersion, language: LegalLanguage): string | null {
   const file = version.pdf[language];
   return file ? `/legal/${file}` : null;
+}
+
+/** A verzióhoz tartozó archív szöveg-oldal útvonala, vagy `null`, ha nincs ilyen. */
+export function legalArchivePath(version: LegalVersion, language: LegalLanguage): string | null {
+  return version.archivePath?.[language] ?? null;
 }
 
 /**

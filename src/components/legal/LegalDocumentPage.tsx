@@ -8,8 +8,10 @@ import {
   LEGAL_DOCUMENTS,
   currentLegalVersion,
   formatLegalDate,
+  legalArchivePath,
   legalPdfUrl,
   type LegalDocumentKind,
+  type LegalVersion,
 } from "@/lib/legal/registry";
 import type { LegalBlock, LegalDocumentContent } from "@/lib/legal/types";
 
@@ -28,8 +30,15 @@ const UI = {
     historyEffective: "Hatályos ettől",
     historyUntil: "Hatályvesztés",
     historyPdf: "PDF",
+    historyText: "Szöveg",
+    historyOpen: "Megnyitás",
     inForce: "hatályos",
     noPdf: "nincs közzétett PDF",
+    archiveBadge: "Archív változat",
+    archiveSuperseded: "Hatályvesztés",
+    archiveNotice:
+      "Ez a dokumentum már nem a hatályos változat, a korábban megkötött szerződésekhez őrizzük meg. A hatályos változat az alábbi hivatkozáson érhető el.",
+    archiveCurrent: "A hatályos változat megnyitása",
     related: "Kapcsolódó dokumentum",
     terms: "Általános Szerződési Feltételek",
     privacy: "Adatkezelési tájékoztató",
@@ -47,8 +56,15 @@ const UI = {
     historyEffective: "Effective from",
     historyUntil: "Superseded on",
     historyPdf: "PDF",
+    historyText: "Text",
+    historyOpen: "View",
     inForce: "in force",
     noPdf: "no published PDF",
+    archiveBadge: "Archived version",
+    archiveSuperseded: "Superseded on",
+    archiveNotice:
+      "This document is no longer the version in force; it is kept for contracts concluded earlier. The version in force is linked below.",
+    archiveCurrent: "Open the version in force",
     related: "Related document",
     terms: "General Terms and Conditions",
     privacy: "Privacy Notice",
@@ -174,14 +190,18 @@ function Block({ block, keyPrefix }: { block: LegalBlock; keyPrefix: string }) {
 export function LegalDocumentPage({
   kind,
   content,
+  archiveVersion,
 }: {
   kind: LegalDocumentKind;
   content: LegalDocumentContent;
+  /** Ha meg van adva, ez egy archív (már nem hatályos) változat oldala: a fejléc ennek a verziónak az adatait mutatja. */
+  archiveVersion?: LegalVersion;
 }) {
   const { language } = content;
   const t = UI[language];
   const meta = LEGAL_DOCUMENTS[kind];
-  const current = currentLegalVersion(kind);
+  const inForce = currentLegalVersion(kind);
+  const current = archiveVersion ?? inForce;
   const pdfUrl = legalPdfUrl(current, language);
 
   const relatedKind: LegalDocumentKind = kind === "terms" ? "privacy" : "terms";
@@ -214,6 +234,12 @@ export function LegalDocumentPage({
                 <dt className="text-[color:var(--muted-foreground)]">{t.version}</dt>
                 <dd className="font-semibold">{current.version}</dd>
               </div>
+              {archiveVersion?.supersededOn ? (
+                <div>
+                  <dt className="text-[color:var(--muted-foreground)]">{t.archiveSuperseded}</dt>
+                  <dd className="font-semibold">{formatLegalDate(archiveVersion.supersededOn, language)}</dd>
+                </div>
+              ) : null}
             </dl>
 
             {pdfUrl ? (
@@ -227,6 +253,24 @@ export function LegalDocumentPage({
               </a>
             ) : null}
           </div>
+
+          {archiveVersion ? (
+            <div
+              role="note"
+              className="rounded-xl border border-[color:var(--primary)]/30 bg-[color:var(--primary)]/5 p-4 text-sm text-[color:var(--foreground)]"
+            >
+              <p>
+                <strong className="font-semibold">{t.archiveBadge}.</strong> {t.archiveNotice}
+              </p>
+              <Link
+                href={meta.path[language]}
+                className="mt-2 inline-flex items-center gap-1.5 font-medium text-[color:var(--primary)] hover:underline"
+              >
+                <FileText className="h-3.5 w-3.5" aria-hidden="true" />
+                {t.archiveCurrent}
+              </Link>
+            </div>
+          ) : null}
 
           {content.translationNotice ? (
             <p className="text-xs text-[color:var(--muted-foreground)] md:text-sm">
@@ -269,7 +313,7 @@ export function LegalDocumentPage({
               </h2>
               <p className="mb-4 text-xs md:text-sm">{t.historyIntro}</p>
               <div className="overflow-x-auto">
-                <table className="w-full min-w-[30rem] border-collapse text-left text-xs md:text-sm">
+                <table className="w-full min-w-[36rem] border-collapse text-left text-xs md:text-sm">
                   <thead>
                     <tr className="border-b border-[color:var(--border)]">
                       <th scope="col" className="px-3 py-2 font-semibold text-[color:var(--foreground)]">
@@ -284,11 +328,19 @@ export function LegalDocumentPage({
                       <th scope="col" className="px-3 py-2 font-semibold text-[color:var(--foreground)]">
                         {t.historyPdf}
                       </th>
+                      <th scope="col" className="px-3 py-2 font-semibold text-[color:var(--foreground)]">
+                        {t.historyText}
+                      </th>
                     </tr>
                   </thead>
                   <tbody>
                     {meta.versions.map((version) => {
                       const url = legalPdfUrl(version, language);
+                      // A hatályos verzió szövege a fő útvonalon él, a régieké az archív oldalon (ha van).
+                      const textHref =
+                        version.version === inForce.version
+                          ? meta.path[language]
+                          : legalArchivePath(version, language);
                       return (
                         <tr
                           key={version.version}
@@ -315,6 +367,15 @@ export function LegalDocumentPage({
                               </a>
                             ) : (
                               <span className="text-[color:var(--muted-foreground)]">{t.noPdf}</span>
+                            )}
+                          </td>
+                          <td className="px-3 py-2">
+                            {textHref ? (
+                              <Link href={textHref} className="font-medium text-[color:var(--primary)] hover:underline">
+                                {t.historyOpen}
+                              </Link>
+                            ) : (
+                              <span className="text-[color:var(--muted-foreground)]">-</span>
                             )}
                           </td>
                         </tr>
