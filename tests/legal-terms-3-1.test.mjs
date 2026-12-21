@@ -243,6 +243,35 @@ describe("the registry: 3.1 is in force, 3.0 is archived, the date lives in one 
     assert.equal(legalArchivePath(v10, "en"), null);
   });
 
+  // Code review 6353 M1: when 3.2 replaces 3.1, the 3.1 text must be copied to aszf-hu-v3.1.ts / gtc-en-v3.1.ts
+  // BEFORE aszf-hu.ts is edited, or the text of 3.1 is lost (the history table would only have a PDF, if any).
+  it("every version that is not in force, except 1.0 (no text in the code), has its text files, its archive pages and its archive path", () => {
+    const WITHOUT_TEXT_IN_CODE = ["1.0"];
+    const inForce = currentLegalVersion("terms").version;
+    for (const v of terms.versions) {
+      if (v.supersededOn === null || WITHOUT_TEXT_IN_CODE.includes(v.version)) continue;
+      const where = `terms ${v.version} (superseded on ${v.supersededOn})`;
+      for (const file of [`src/lib/legal/aszf-hu-v${v.version}.ts`, `src/lib/legal/gtc-en-v${v.version}.ts`]) {
+        assert.ok(existsSync(new URL(`../${file}`, import.meta.url)), `${where}: ${file} is missing: copy the text of that version before editing aszf-hu.ts / gtc-en.ts`);
+      }
+      assert.equal(legalArchivePath(v, "hu"), `/aszf/${v.version}`, `${where}: archivePath hu`);
+      assert.equal(legalArchivePath(v, "en"), `/en/terms/${v.version}`, `${where}: archivePath en`);
+      for (const page of [`src/app/aszf/${v.version}/page.tsx`, `src/app/en/terms/${v.version}/page.tsx`]) {
+        assert.ok(existsSync(new URL(`../${page}`, import.meta.url)), `${where}: ${page} is missing`);
+      }
+    }
+    // the reverse: a version text file in src/lib/legal always belongs to a version that is archived, never to the one in force
+    const files = readdirSync(new URL("../src/lib/legal/", import.meta.url)).filter((f) => /^aszf-hu-v[\d.]+\.ts$/.test(f));
+    assert.ok(files.length >= 1, "positive control: the 3.0 archive text file is found");
+    for (const file of files) {
+      const version = file.match(/^aszf-hu-v([\d.]+)\.ts$/)[1];
+      const v = terms.versions.find((x) => x.version === version);
+      assert.ok(v, `${file} has no version row in the registry`);
+      assert.notEqual(version, inForce, `${file}: the version in force lives in aszf-hu.ts, not in a copy`);
+      assert.ok(v.archivePath, `${file}: the registry row has no archivePath`);
+    }
+  });
+
   it("the go-live date is written in ONE place of the source (merge guard: if the deploy slips, change only this)", () => {
     const registry = read("src/lib/legal/registry.ts");
     assert.equal(registry.match(/2026-12-22/g)?.length, 1, "registry.ts has the date once");
