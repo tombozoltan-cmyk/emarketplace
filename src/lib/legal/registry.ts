@@ -39,7 +39,7 @@ export type LegalDocumentMeta = {
  * pillanattól menti az új szerződésekhez a 3.1 hivatkozást, hogy ez a kód élesedik. Ha az élesítés
  * csúszik, merge ELŐTT ezt az egy dátumot kell átírni (a 3.0 hatályvesztése ugyanezt a dátumot használja).
  */
-const TERMS_3_1_EFFECTIVE_FROM = "2026-12-22";
+export const TERMS_3_1_EFFECTIVE_FROM = "2026-12-22";
 
 export const LEGAL_DOCUMENTS: Record<LegalDocumentKind, LegalDocumentMeta> = {
   terms: {
@@ -115,6 +115,37 @@ export function legalArchivePath(version: LegalVersion, language: LegalLanguage)
 export function legalVersionRef(kind: LegalDocumentKind): string {
   const { version, effectiveFrom } = currentLegalVersion(kind);
   return `${kind}-v${version}-${effectiveFrom}`;
+}
+
+const MONTHS_HU = ["január", "február", "március", "április", "május", "június", "július", "augusztus", "szeptember", "október", "november", "december"];
+const MONTHS_EN = ["January", "February", "March", "April", "May", "June", "July", "August", "September", "October", "November", "December"];
+
+function isoParts(iso: string): { year: number; month: number; day: number } {
+  const match = /^(\d{4})-(\d{2})-(\d{2})$/.exec(iso);
+  if (!match) throw new Error(`Hibás ISO dátum: "${iso}".`);
+  const [year, month, day] = [Number(match[1]), Number(match[2]), Number(match[3])];
+  if (month < 1 || month > 12 || day < 1 || day > 31) throw new Error(`Hibás ISO dátum: "${iso}".`);
+  return { year, month, day };
+}
+
+/**
+ * A dátum a jogi szövegben, mindig ugyanúgy: "2026. december 22." / "22 December 2026".
+ * Szándékosan nem az `Intl`: egy jogi szöveg alakja nem függhet a futtató ICU-verziójától.
+ */
+export function legalDateText(iso: string, language: LegalLanguage): string {
+  const { year, month, day } = isoParts(iso);
+  return language === "hu"
+    ? `${year}. ${MONTHS_HU[month - 1]} ${day}.`
+    : `${day} ${MONTHS_EN[month - 1]} ${year}`;
+}
+
+/** Napok, amelyek számneve hátul magánhangzós, tehát "-tól" kapja (3, 6, 8, 13, 16, 18, 20, 23, 26, 28, 30); a többi "-től". */
+const HU_TOL_BACK_DAYS = new Set([3, 6, 8, 13, 16, 18, 20, 23, 26, 28, 30]);
+
+/** "2026. december 22-től" (a toldalék a nap számneve szerint: 22-től, 23-tól). */
+export function legalDateFromHu(iso: string): string {
+  const { year, month, day } = isoParts(iso);
+  return `${year}. ${MONTHS_HU[month - 1]} ${day}-${HU_TOL_BACK_DAYS.has(day) ? "tól" : "től"}`;
 }
 
 export function formatLegalDate(iso: string, language: LegalLanguage): string {

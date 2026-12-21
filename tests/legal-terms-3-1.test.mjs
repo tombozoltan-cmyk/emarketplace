@@ -6,10 +6,14 @@ import { aszfHu } from "../src/lib/legal/aszf-hu.ts";
 import { aszfHuV30 } from "../src/lib/legal/aszf-hu-v3.0.ts";
 import { gtcEn } from "../src/lib/legal/gtc-en.ts";
 import { gtcEnV30 } from "../src/lib/legal/gtc-en-v3.0.ts";
+import { archiveNotice } from "../src/lib/legal/archive-notice.ts";
 import {
   LEGAL_DOCUMENTS,
+  TERMS_3_1_EFFECTIVE_FROM,
   currentLegalVersion,
   legalArchivePath,
+  legalDateFromHu,
+  legalDateText,
   legalPdfUrl,
   legalVersionRef,
 } from "../src/lib/legal/registry.ts";
@@ -55,7 +59,20 @@ const HU_NEW = {
   "14.3.":
     "14.3. Az e-mail útján megküldött értesítés, a 12.11. pont szerinti jognyilatkozat kivételével, **az elküldés napján kézbesítettnek minősül**, függetlenül attól, hogy a címzett azt mikor nyitotta meg. A kiküldés tényét és időpontját a 4.9. pont szerinti rendszerek, illetve a Megbízott levelezőrendszerének naplója igazolja. Az elektronikus úton megküldött számla, értesítés és nyilatkozat a papíralapú irattal egyenértékű.",
 };
-const HU_NEW_33_ITEM = "az elektronikus úton megtett nyilatkozatok, köztük a felmondás, kézbesítési vélelme (12.11. és 14.3. pont);";
+// Legal draft 2026-12-21 (3.1 effective date, 16.8, closing date, fee annex heading, archive banner), word for word.
+// The entry-into-force date is NOT pinned here: if the go-live slips, only TERMS_3_1_EFFECTIVE_FROM in registry.ts changes and these
+// expectations follow it. The wording around the date is pinned, and legalDateText itself is pinned with fixed dates below.
+const HU_DATE = legalDateText(TERMS_3_1_EFFECTIVE_FROM, "hu");
+const EN_DATE = legalDateText(TERMS_3_1_EFFECTIVE_FROM, "en");
+const escapeRe = (s) => s.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
+/** Every spelling of the go-live date: ISO, Hungarian ("2026. december 22"), English ("22 December 2026"). None may appear in source files other than the constant. */
+const DATE_SPELLINGS = new RegExp([TERMS_3_1_EFFECTIVE_FROM, HU_DATE.replace(/\.$/, ""), EN_DATE].map(escapeRe).join("|"));
+HU_NEW["16.8."] =
+  `16.8. Jelen ÁSZF (3.1 verzió) ${HU_DATE} napján lép hatályba, és a hatálybalépését követően megkötött szerződésekre alkalmazandó. A hatálybalépés előtt megkötött szerződésekre az ÁSZF 2026. január 1. napján hatályba lépett 3.0 verziója marad irányadó, amíg a Megbízó jelen ÁSZF-et kifejezetten el nem fogadja; a kifejezett elfogadás napjától jelen ÁSZF az adott szerződésre is alkalmazandó. A Megbízott a 3.0 verzió szövegét a honlapján változatlanul elérhetővé teszi.`;
+const HU_NEW_ANNEX =
+  "Hatályos: 2026. január 1-től; a díjak az ÁSZF 3.1 verziójával nem változtak. A díjak nettó összegek, az általános forgalmi adót nem tartalmazzák.";
+const HU_NEW_CLOSING = `Budapest, ${HU_DATE}`;
+const HU_NEW_33_ITEM ="az elektronikus úton megtett nyilatkozatok, köztük a felmondás, kézbesítési vélelme (12.11. és 14.3. pont);";
 
 // The English text uses the typographic apostrophe, like the rest of the document (the draft has a straight one).
 const EN_NEW = {
@@ -72,6 +89,11 @@ const EN_NEW = {
   "14.3.":
     "14.3. A notice sent by e-mail, other than a declaration under Clause 12.11, is **deemed delivered on the day of dispatch**, irrespective of when the addressee opened it. The fact and time of dispatch are evidenced by the logs of the systems referred to in Clause 4.9 or of the Agent’s mail system. An invoice, notice or declaration sent by electronic means is equivalent to a paper-based document.",
 };
+EN_NEW["16.8."] =
+  `16.8. These GTC (version 3.1) enter into force on ${EN_DATE} and apply to contracts concluded after their entry into force. Contracts concluded before that date remain governed by version 3.0 of the GTC, which entered into force on 1 January 2026, until the Principal expressly accepts these GTC; from the date of such express acceptance, these GTC also apply to the contract concerned. The Agent keeps the text of version 3.0 available on its website without change.`;
+const EN_NEW_ANNEX =
+  "Effective from 1 January 2026; the fees are unchanged in version 3.1 of the GTC. The fees are net amounts and do not include value added tax.";
+const EN_NEW_CLOSING = `Budapest, ${EN_DATE}`;
 const EN_NEW_33_ITEM =
   "the presumption of delivery applying to declarations made by electronic means, including a notice of termination (Clauses 12.11 and 14.3);";
 
@@ -84,7 +106,11 @@ const HU_OLD = {
   "14.3.":
     "14.3. Az e-mail útján megküldött értesítés **az elküldés napján kézbesítettnek minősül**, függetlenül attól, hogy a címzett azt mikor nyitotta meg. A kiküldés tényét és időpontját a 4.9. pont szerinti rendszerek naplója igazolja. Az elektronikus úton megküldött számla, értesítés és nyilatkozat a papíralapú irattal egyenértékű.",
 };
-const HU_OLD_33_ITEM = "az elektronikus úton megtett nyilatkozatok kézbesítési vélelme (14.3. pont);";
+HU_OLD["16.8."] =
+  "16.8. Jelen ÁSZF 2026. január 1. napján lép hatályba, és a hatálybalépését követően megkötött szerződésekre, valamint – a 8. pont szerinti eljárás lefolytatása után – a már fennálló szerződésekre is alkalmazandó. A korábbi, 2018. január 10. napján hatályba lépett ÁSZF (1.0 verzió) a hatálybalépéssel egyidejűleg hatályát veszti.";
+const HU_OLD_ANNEX = "Hatályos: 2026. január 1-től. A díjak nettó összegek, az általános forgalmi adót nem tartalmazzák.";
+const HU_OLD_CLOSING = "Budapest, 2026. január 1.";
+const HU_OLD_33_ITEM ="az elektronikus úton megtett nyilatkozatok kézbesítési vélelme (14.3. pont);";
 const EN_OLD = {
   "12.11.":
     "12.11. The Parties also send each other the legal declarations relating to the termination of the Contract by post, by registered letter with acknowledgement of receipt. The Agent sends such items to the Principal’s registered office as shown in the company register, and to the residence of its executive officer as shown in the company register. The item is **deemed delivered on the 5th (fifth) business day after posting** even if the addressee did not collect it or it could not be delivered to the addressee.",
@@ -93,7 +119,11 @@ const EN_OLD = {
   "14.3.":
     "14.3. A notice sent by e-mail is **deemed delivered on the day of dispatch**, irrespective of when the addressee opened it. The fact and time of dispatch are evidenced by the logs of the systems referred to in Clause 4.9. An invoice, notice or declaration sent by electronic means is equivalent to a paper-based document.",
 };
-const EN_OLD_33_ITEM = "the presumption of delivery applying to declarations made by electronic means (Clause 14.3);";
+EN_OLD["16.8."] =
+  "16.8. These GTC enter into force on 1 January 2026 and apply to contracts concluded after their entry into force, as well as – following the procedure set out in Clause 8 – to contracts already in existence. The previous GTC, which entered into force on 10 January 2018 (version 1.0), cease to have effect simultaneously with this entry into force.";
+const EN_OLD_ANNEX = "Effective from 1 January 2026. The fees are net amounts and do not include value added tax.";
+const EN_OLD_CLOSING = "Budapest, 1 January 2026";
+const EN_OLD_33_ITEM ="the presumption of delivery applying to declarations made by electronic means (Clause 14.3);";
 
 describe("the new 12.11., 14.1., 14.3. and 3.3. wording (HU and EN), word for word", () => {
   for (const [name, doc, expected, item33] of [
@@ -110,15 +140,33 @@ describe("the new 12.11., 14.1., 14.3. and 3.3. wording (HU and EN), word for wo
     });
   }
 
+  it("the fee schedule heading and the closing date are the legal wording (HU and EN)", () => {
+    assert.ok(units(aszfHu).includes(HU_NEW_ANNEX));
+    assert.ok(units(gtcEn).includes(EN_NEW_ANNEX));
+    assert.deepEqual(aszfHu.closing, [HU_NEW_CLOSING, "E-Marketplace Szolgáltató Kft."]);
+    assert.deepEqual(gtcEn.closing, [EN_NEW_CLOSING, "E-Marketplace Szolgáltató Kft."]);
+  });
+
   it("the live text no longer carries the old wording (HU and EN)", () => {
-    for (const [doc, old, item] of [
-      [aszfHu, HU_OLD, HU_OLD_33_ITEM],
-      [gtcEn, EN_OLD, EN_OLD_33_ITEM],
+    for (const [doc, old, item, annex, closing] of [
+      [aszfHu, HU_OLD, HU_OLD_33_ITEM, HU_OLD_ANNEX, HU_OLD_CLOSING],
+      [gtcEn, EN_OLD, EN_OLD_33_ITEM, EN_OLD_ANNEX, EN_OLD_CLOSING],
     ]) {
       const all = units(doc);
       for (const text of Object.values(old)) assert.ok(!all.includes(text), `old text is gone: ${text.slice(0, 40)}`);
       assert.ok(!all.includes(item), "the old 3.3. list item is gone");
+      assert.ok(!all.includes(annex), "the old fee schedule heading is gone");
+      assert.ok(!doc.closing.includes(closing), "the old closing date is gone");
     }
+  });
+
+  it("16.8.: the 3.0 text stays the rule for contracts before the entry into force until the Principal expressly accepts 3.1; no 'after the procedure of clause 8'", () => {
+    const hu = starting(aszfHu, "16.8.");
+    const en = starting(gtcEn, "16.8.");
+    assert.match(hu, /marad irányadó, amíg a Megbízó jelen ÁSZF-et kifejezetten el nem fogadja/);
+    assert.match(en, /remain governed by version 3\.0 of the GTC.*until the Principal expressly accepts these GTC/);
+    assert.doesNotMatch(hu, /8\. pont szerinti eljárás/);
+    assert.doesNotMatch(en, /procedure set out in Clause 8/);
   });
 
   it("the second business day is stated for e-mail termination; the 5th business day only for the optional postal copy", () => {
@@ -140,13 +188,17 @@ describe("the new 12.11., 14.1., 14.3. and 3.3. wording (HU and EN), word for wo
 // The archive is the unchanged 3.0 text; the live text differs from it ONLY in these clauses
 // ---------------------------------------------------------------------------------------------
 
-/** The document without the changed clauses (12.11*, 14.1, 14.3 paragraphs and the 3.3 list item), as plain JSON. */
-function withoutChangedClauses(doc, item33) {
+/**
+ * The document without the changed places (12.11*, 14.1, 14.3, 16.8 paragraphs, the 3.3 list item, the fee schedule
+ * heading and the closing date), as plain JSON.
+ */
+function withoutChangedClauses(doc, item33, annex) {
   const copy = structuredClone(doc);
   let removed = 0;
+  copy.closing = [];
   for (const section of copy.sections) {
     section.blocks = section.blocks.flatMap((block) => {
-      if (block.kind === "p" && /^(12\.11|14\.1|14\.3)[. ]/.test(block.text)) {
+      if (block.kind === "p" && (/^(12\.11|14\.1|14\.3|16\.8)[. ]/.test(block.text) || block.text === annex)) {
         removed += 1;
         return [];
       }
@@ -161,24 +213,26 @@ function withoutChangedClauses(doc, item33) {
   return { json: JSON.stringify(copy), removed };
 }
 
-describe("the archive 3.0 is unchanged, and the live text differs from it only in the four clauses", () => {
-  for (const [name, live, archive, oldItem, newItem, oldCount, newCount] of [
-    ["HU", aszfHu, aszfHuV30, HU_OLD_33_ITEM, HU_NEW_33_ITEM, 4, 7],
-    ["EN", gtcEn, gtcEnV30, EN_OLD_33_ITEM, EN_NEW_33_ITEM, 4, 7],
+describe("the archive 3.0 is unchanged, and the live text differs from it only in the changed places", () => {
+  for (const [name, live, archive, oldItem, newItem, oldAnnex, newAnnex, oldClosing, oldCount, newCount] of [
+    ["HU", aszfHu, aszfHuV30, HU_OLD_33_ITEM, HU_NEW_33_ITEM, HU_OLD_ANNEX, HU_NEW_ANNEX, HU_OLD_CLOSING, 6, 9],
+    ["EN", gtcEn, gtcEnV30, EN_OLD_33_ITEM, EN_NEW_33_ITEM, EN_OLD_ANNEX, EN_NEW_ANNEX, EN_OLD_CLOSING, 6, 9],
   ]) {
-    it(`${name}: the archive holds the OLD wording of the four clauses`, () => {
+    it(`${name}: the archive holds the OLD wording (clauses, fee schedule heading, closing date)`, () => {
       const all = units(archive);
       const old = name === "HU" ? HU_OLD : EN_OLD;
       for (const text of Object.values(old)) assert.ok(all.includes(text), `archive has: ${text.slice(0, 40)}`);
       assert.ok(all.includes(oldItem));
+      assert.ok(all.includes(oldAnnex));
+      assert.equal(archive.closing[0], oldClosing);
       assert.ok(!all.some((u) => u.startsWith("12.11.1.")), "no 12.11.1. in the archive");
     });
 
-    it(`${name}: outside the four clauses the live text and the archive are identical (nothing else was touched)`, () => {
-      const a = withoutChangedClauses(archive, oldItem);
-      const l = withoutChangedClauses(live, newItem);
-      assert.equal(a.removed, oldCount, "archive: 12.11, 14.1, 14.3 and the 3.3 item were removed for the comparison");
-      assert.equal(l.removed, newCount, "live: 12.11-12.11.3, 14.1, 14.3 and the 3.3 item were removed for the comparison");
+    it(`${name}: outside the changed places the live text and the archive are identical (nothing else was touched)`, () => {
+      const a = withoutChangedClauses(archive, oldItem, oldAnnex);
+      const l = withoutChangedClauses(live, newItem, newAnnex);
+      assert.equal(a.removed, oldCount, "archive: 12.11, 14.1, 14.3, 16.8, the 3.3 item and the fee schedule heading were removed for the comparison");
+      assert.equal(l.removed, newCount, "live: 12.11-12.11.3, 14.1, 14.3, 16.8, the 3.3 item and the fee schedule heading were removed for the comparison");
       assert.equal(l.json, a.json);
     });
   }
@@ -200,9 +254,10 @@ describe("the registry: 3.1 is in force, 3.0 is archived, the date lives in one 
   const v30 = terms.versions.find((v) => v.version === "3.0");
   const v10 = terms.versions.find((v) => v.version === "1.0");
 
-  it("3.1 is the version in force, from 2026-12-22 (the planned go-live day)", () => {
+  it("3.1 is the version in force, from the date of the registry constant (planned go-live; the date itself is not pinned here)", () => {
     assert.ok(v31);
-    assert.equal(v31.effectiveFrom, "2026-12-22");
+    assert.equal(v31.effectiveFrom, TERMS_3_1_EFFECTIVE_FROM);
+    assert.match(TERMS_3_1_EFFECTIVE_FROM, /^\d{4}-\d{2}-\d{2}$/);
     assert.equal(v31.supersededOn, null);
     assert.equal(currentLegalVersion("terms").version, "3.1");
     assert.equal(terms.versions[0].version, "3.1", "newest first");
@@ -215,7 +270,7 @@ describe("the registry: 3.1 is in force, 3.0 is archived, the date lives in one 
   });
 
   it("the stored reference of a new contract is the 3.1 one, and the ClientBoost hand-over accepts its shape", () => {
-    assert.equal(legalVersionRef("terms"), "terms-v3.1-2026-12-22");
+    assert.equal(legalVersionRef("terms"), `terms-v3.1-${TERMS_3_1_EFFECTIVE_FROM}`);
     assert.match(legalVersionRef("terms"), /^[A-Za-z0-9._:-]{1,50}$/);
   });
 
@@ -274,7 +329,7 @@ describe("the registry: 3.1 is in force, 3.0 is archived, the date lives in one 
 
   it("the go-live date is written in ONE place of the source (merge guard: if the deploy slips, change only this)", () => {
     const registry = read("src/lib/legal/registry.ts");
-    assert.equal(registry.match(/2026-12-22/g)?.length, 1, "registry.ts has the date once");
+    assert.equal(registry.split(TERMS_3_1_EFFECTIVE_FROM).length - 1, 1, "registry.ts has the date once (the constant itself)");
     // no other source file hard-codes the new date or its Hungarian/English spelling
     const files = [
       "src/app/aszf/page.tsx",
@@ -286,8 +341,71 @@ describe("the registry: 3.1 is in force, 3.0 is archived, the date lives in one 
       "src/lib/legal/gtc-en.ts",
     ];
     for (const file of files) {
-      assert.doesNotMatch(read(file), /2026-12-22|december 22|22 December/i, `${file} does not repeat the date`);
+      assert.doesNotMatch(read(file), DATE_SPELLINGS, `${file} does not repeat the date`);
     }
+  });
+});
+
+describe("the entry-into-force date in the text and in the archive banner comes from the one constant", () => {
+  it("legalDateText writes the date the same way everywhere, without Intl (fixed dates, independent of the constant)", () => {
+    assert.equal(legalDateText("2026-12-22", "hu"), "2026. december 22.");
+    assert.equal(legalDateText("2026-12-22", "en"), "22 December 2026");
+    assert.equal(legalDateText("2027-01-03", "hu"), "2027. január 3.");
+    assert.equal(legalDateText("2027-01-03", "en"), "3 January 2027");
+    assert.throws(() => legalDateText("2026-13-01", "hu"));
+    assert.throws(() => legalDateText("22/12/2026", "en"));
+  });
+
+  it("the Hungarian '-tól/-től' follows the number of the day, for all 31 days", () => {
+    const FRONT = [1, 2, 4, 5, 7, 9, 10, 11, 12, 14, 15, 17, 19, 21, 22, 24, 25, 27, 29, 31]; // egy, kettő, négy, öt, hét, kilenc, tíz ...
+    const BACK = [3, 6, 8, 13, 16, 18, 20, 23, 26, 28, 30]; // három, hat, nyolc, húsz, harminc ...
+    assert.equal(FRONT.length + BACK.length, 31);
+    for (const day of FRONT) assert.equal(legalDateFromHu(`2026-12-${String(day).padStart(2, "0")}`), `2026. december ${day}-től`);
+    for (const day of BACK) assert.equal(legalDateFromHu(`2026-12-${String(day).padStart(2, "0")}`), `2026. december ${day}-tól`);
+    assert.equal(legalDateFromHu("2026-12-22"), "2026. december 22-től");
+  });
+
+  it("16.8. and the closing date use the date of the registry constant (HU and EN), with nothing else repeated", () => {
+    assert.ok(starting(aszfHu, "16.8.").includes(`${legalDateText(TERMS_3_1_EFFECTIVE_FROM, "hu")} napján lép hatályba`));
+    assert.ok(starting(gtcEn, "16.8.").includes(`enter into force on ${legalDateText(TERMS_3_1_EFFECTIVE_FROM, "en")} and`));
+    assert.equal(aszfHu.closing[0], `Budapest, ${legalDateText(TERMS_3_1_EFFECTIVE_FROM, "hu")}`);
+    assert.equal(gtcEn.closing[0], `Budapest, ${legalDateText(TERMS_3_1_EFFECTIVE_FROM, "en")}`);
+    for (const file of ["src/lib/legal/aszf-hu.ts", "src/lib/legal/gtc-en.ts"]) {
+      const source = read(file);
+      assert.match(source, /legalDateText\(TERMS_3_1_EFFECTIVE_FROM, "(hu|en)"\)/, `${file} derives the date`);
+      assert.doesNotMatch(source, DATE_SPELLINGS, `${file} does not repeat the date as a literal`);
+    }
+  });
+
+  it("the archive banner of 3.0 is the legal wording (HU and EN)", () => {
+    assert.equal(
+      archiveNotice("hu", "3.0", "2026-12-22", "3.1"),
+      "Ez az ÁSZF 3.0 verziója. 2026. december 22-től új szerződésekre nem alkalmazandó, de a 2026. december 22. előtt megkötött szerződésekre továbbra is ez irányadó, amíg a Megbízó a 3.1 verziót kifejezetten el nem fogadja. Az új szerződésekre vonatkozó változat az alábbi hivatkozáson érhető el.",
+    );
+    assert.equal(
+      archiveNotice("en", "3.0", "2026-12-22", "3.1"),
+      "This is version 3.0 of the GTC. From 22 December 2026 it does not apply to new contracts, but it continues to govern contracts concluded before 22 December 2026 until the Principal expressly accepts version 3.1. The version applicable to new contracts is linked below.",
+    );
+  });
+
+  it("the banner is built from the registry, so the next version (3.1 archived by a 3.2) needs no rewrite", () => {
+    const hu = archiveNotice("hu", "3.1", "2027-03-03", "3.2");
+    assert.match(hu, /^Ez az ÁSZF 3\.1 verziója\. 2027\. március 3-tól új szerződésekre/);
+    assert.match(hu, /a 2027\. március 3\. előtt megkötött/);
+    assert.match(hu, /a 3\.2 verziót kifejezetten/);
+    assert.match(archiveNotice("en", "3.1", "2027-03-03", "3.2"), /^This is version 3\.1 of the GTC\. From 3 March 2027 it does not apply/);
+  });
+
+  it("the archive page shows the banner from the registry data, the new labels, and the page refuses to be an archive of the version in force", () => {
+    const component = read("src/components/legal/LegalDocumentPage.tsx");
+    assert.match(component, /archiveNotice\(language, archiveVersion\.version, archiveVersion\.supersededOn as string, inForce\.version\)/);
+    assert.match(component, /archiveSuperseded: "Új szerződésekre nem alkalmazandó ettől"/);
+    assert.match(component, /archiveSuperseded: "Not applicable to new contracts from"/);
+    assert.match(component, /archiveCurrent: "Az új szerződésekre vonatkozó változat megnyitása"/);
+    assert.match(component, /archiveCurrent: "Open the version for new contracts"/);
+    assert.match(component, /archiveVersion && archiveVersion\.supersededOn === null/);
+    // the old wording is gone
+    assert.doesNotMatch(component, /már nem a hatályos változat|no longer the version in force/);
   });
 });
 

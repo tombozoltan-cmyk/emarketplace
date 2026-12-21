@@ -13,6 +13,7 @@ import {
   type LegalDocumentKind,
   type LegalVersion,
 } from "@/lib/legal/registry";
+import { archiveNotice } from "@/lib/legal/archive-notice";
 import type { LegalBlock, LegalDocumentContent } from "@/lib/legal/types";
 
 const LETTERS = "abcdefghijklmnopqrstuvwxyz";
@@ -35,10 +36,8 @@ const UI = {
     inForce: "hatályos",
     noPdf: "nincs közzétett PDF",
     archiveBadge: "Archív változat",
-    archiveSuperseded: "Hatályvesztés",
-    archiveNotice:
-      "Ez a dokumentum már nem a hatályos változat, a korábban megkötött szerződésekhez őrizzük meg. A hatályos változat az alábbi hivatkozáson érhető el.",
-    archiveCurrent: "A hatályos változat megnyitása",
+    archiveSuperseded: "Új szerződésekre nem alkalmazandó ettől",
+    archiveCurrent: "Az új szerződésekre vonatkozó változat megnyitása",
     related: "Kapcsolódó dokumentum",
     terms: "Általános Szerződési Feltételek",
     privacy: "Adatkezelési tájékoztató",
@@ -61,10 +60,8 @@ const UI = {
     inForce: "in force",
     noPdf: "no published PDF",
     archiveBadge: "Archived version",
-    archiveSuperseded: "Superseded on",
-    archiveNotice:
-      "This document is no longer the version in force; it is kept for contracts concluded earlier. The version in force is linked below.",
-    archiveCurrent: "Open the version in force",
+    archiveSuperseded: "Not applicable to new contracts from",
+    archiveCurrent: "Open the version for new contracts",
     related: "Related document",
     terms: "General Terms and Conditions",
     privacy: "Privacy Notice",
@@ -201,6 +198,9 @@ export function LegalDocumentPage({
   const t = UI[language];
   const meta = LEGAL_DOCUMENTS[kind];
   const inForce = currentLegalVersion(kind);
+  if (archiveVersion && archiveVersion.supersededOn === null) {
+    throw new Error(`A ${archiveVersion.version} verzió hatályos, nem lehet archív oldala.`);
+  }
   const current = archiveVersion ?? inForce;
   const pdfUrl = legalPdfUrl(current, language);
 
@@ -260,7 +260,8 @@ export function LegalDocumentPage({
               className="rounded-xl border border-[color:var(--primary)]/30 bg-[color:var(--primary)]/5 p-4 text-sm text-[color:var(--foreground)]"
             >
               <p>
-                <strong className="font-semibold">{t.archiveBadge}.</strong> {t.archiveNotice}
+                <strong className="font-semibold">{t.archiveBadge}.</strong>{" "}
+                {archiveNotice(language, archiveVersion.version, archiveVersion.supersededOn as string, inForce.version)}
               </p>
               <Link
                 href={meta.path[language]}

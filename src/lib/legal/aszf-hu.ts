@@ -1,9 +1,14 @@
+import { legalDateText, TERMS_3_1_EFFECTIVE_FROM } from "./registry.ts";
 import type { LegalDocumentContent } from "./types";
+
+/** A 3.1 hatálybalépésének napja a szövegben ("ÉÉÉÉ. hónap N."): a `registry.ts` egyetlen konstansából. */
+const EFFECTIVE = legalDateText(TERMS_3_1_EFFECTIVE_FROM, "hu");
 
 /**
  * ÁSZF 3.1 – a hatálybalépés napja a `registry.ts`-ben van (egyetlen helyen). A 3.0 szöveg változatlanul
  * az `aszf-hu-v3.0.ts` fájlban él (archív oldal: /aszf/3.0). A 3.1 a 3.3., 12.11. (12.11.1.-12.11.3.),
- * 14.1. és 14.3. pontban tér el a 3.0-tól. A 3.1-hez még nincs közzétett PDF.
+ * 14.1., 14.3. és 16.8. pontban, a díjmelléklet fejlécében és a záró keltezésben tér el a 3.0-tól.
+ * A hatálybalépés napja (16.8., keltezés) a `registry.ts` konstansából jön. A 3.1-hez még nincs közzétett PDF.
  */
 export const aszfHu: LegalDocumentContent = {
   language: "hu",
@@ -673,7 +678,7 @@ export const aszfHu: LegalDocumentContent = {
         {
           kind: "p",
           text:
-            "16.8. Jelen ÁSZF 2026. január 1. napján lép hatályba, és a hatálybalépését követően megkötött szerződésekre, valamint – a 8. pont szerinti eljárás lefolytatása után – a már fennálló szerződésekre is alkalmazandó. A korábbi, 2018. január 10. napján hatályba lépett ÁSZF (1.0 verzió) a hatálybalépéssel egyidejűleg hatályát veszti.",
+            `16.8. Jelen ÁSZF (3.1 verzió) ${EFFECTIVE} napján lép hatályba, és a hatálybalépését követően megkötött szerződésekre alkalmazandó. A hatálybalépés előtt megkötött szerződésekre az ÁSZF 2026. január 1. napján hatályba lépett 3.0 verziója marad irányadó, amíg a Megbízó jelen ÁSZF-et kifejezetten el nem fogadja; a kifejezett elfogadás napjától jelen ÁSZF az adott szerződésre is alkalmazandó. A Megbízott a 3.0 verzió szövegét a honlapján változatlanul elérhetővé teszi.`,
         },
       ],
     },
@@ -685,7 +690,7 @@ export const aszfHu: LegalDocumentContent = {
         {
           kind: "p",
           text:
-            "Hatályos: 2026. január 1-től. A díjak nettó összegek, az általános forgalmi adót nem tartalmazzák.",
+            "Hatályos: 2026. január 1-től; a díjak az ÁSZF 3.1 verziójával nem változtak. A díjak nettó összegek, az általános forgalmi adót nem tartalmazzák.",
         },
         { kind: "h3", text: "Székhelyszolgáltatás" },
         {
@@ -766,5 +771,5 @@ export const aszfHu: LegalDocumentContent = {
       ],
     },
   ],
-  closing: ["Budapest, 2026. január 1.", "E-Marketplace Szolgáltató Kft."],
+  closing: [`Budapest, ${EFFECTIVE}`, "E-Marketplace Szolgáltató Kft."],
 };

@@ -1,9 +1,14 @@
+import { legalDateText, TERMS_3_1_EFFECTIVE_FROM } from "./registry.ts";
 import type { LegalDocumentContent } from "./types";
+
+/** The date GTC 3.1 enter into force, as written in the text ("N Month YYYY"): from the single constant in `registry.ts`. */
+const EFFECTIVE = legalDateText(TERMS_3_1_EFFECTIVE_FROM, "en");
 
 /**
  * GTC 3.1 – the date it takes effect is in `registry.ts` (one place only). The 3.0 text lives unchanged in
  * `gtc-en-v3.0.ts` (archive page: /en/terms/3.0). 3.1 differs from 3.0 in Clauses 3.3, 12.11 (12.11.1-12.11.3),
- * 14.1 and 14.3. There is no published PDF for 3.1 yet.
+ * 14.1, 14.3 and 16.8, in the fee schedule heading and in the closing date. The date it enters into force
+ * (16.8, closing date) comes from the constant in `registry.ts`. There is no published PDF for 3.1 yet.
  * Mirrors `aszf-hu.ts` section by section.
  */
 export const gtcEn: LegalDocumentContent = {
@@ -675,7 +680,7 @@ export const gtcEn: LegalDocumentContent = {
         {
           kind: "p",
           text:
-            "16.8. These GTC enter into force on 1 January 2026 and apply to contracts concluded after their entry into force, as well as – following the procedure set out in Clause 8 – to contracts already in existence. The previous GTC, which entered into force on 10 January 2018 (version 1.0), cease to have effect simultaneously with this entry into force.",
+            `16.8. These GTC (version 3.1) enter into force on ${EFFECTIVE} and apply to contracts concluded after their entry into force. Contracts concluded before that date remain governed by version 3.0 of the GTC, which entered into force on 1 January 2026, until the Principal expressly accepts these GTC; from the date of such express acceptance, these GTC also apply to the contract concerned. The Agent keeps the text of version 3.0 available on its website without change.`,
         },
       ],
     },
@@ -686,7 +691,7 @@ export const gtcEn: LegalDocumentContent = {
       blocks: [
         {
           kind: "p",
-          text: "Effective from 1 January 2026. The fees are net amounts and do not include value added tax.",
+          text: "Effective from 1 January 2026; the fees are unchanged in version 3.1 of the GTC. The fees are net amounts and do not include value added tax.",
         },
         { kind: "h3", text: "Registered office service" },
         {
@@ -767,5 +772,5 @@ export const gtcEn: LegalDocumentContent = {
       ],
     },
   ],
-  closing: ["Budapest, 1 January 2026", "E-Marketplace Szolgáltató Kft."],
+  closing: [`Budapest, ${EFFECTIVE}`, "E-Marketplace Szolgáltató Kft."],
 };
