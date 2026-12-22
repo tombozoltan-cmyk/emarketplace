@@ -1,9 +1,14 @@
+import { legalDateText, TERMS_3_1_EFFECTIVE_FROM } from "./registry.ts";
 import type { LegalDocumentContent } from "./types";
 
+/** A 3.1 hatálybalépésének napja a szövegben ("ÉÉÉÉ. hónap N."): a `registry.ts` egyetlen konstansából. */
+const EFFECTIVE = legalDateText(TERMS_3_1_EFFECTIVE_FROM, "hu");
+
 /**
- * ÁSZF 3.0 – hatályos 2026. január 1-től.
- * A szöveg az E-Marketplace_ASZF_2026.pdf tartalmával egyezik; a PDF a
- * `public/legal/aszf-v3.0-2026-01-01.pdf` címen töltődik le.
+ * ÁSZF 3.1 – a hatálybalépés napja a `registry.ts`-ben van (egyetlen helyen). A 3.0 szöveg változatlanul
+ * az `aszf-hu-v3.0.ts` fájlban él (archív oldal: /aszf/3.0). A 3.1 a 3.3., 12.11. (12.11.1.-12.11.3.),
+ * 14.1., 14.3. és 16.8. pontban, a díjmelléklet fejlécében és a záró keltezésben tér el a 3.0-tól.
+ * A hatálybalépés napja (16.8., keltezés) a `registry.ts` konstansából jön. A 3.1-hez még nincs közzétett PDF.
  */
 export const aszfHu: LegalDocumentContent = {
   language: "hu",
@@ -121,7 +126,7 @@ export const aszfHu: LegalDocumentContent = {
             "az ÁSZF egyoldalú módosításának joga (8. pont);",
             "a Megbízott kártérítési felelősségének korlátozása (10. pont);",
             "a kötbér kikötése arra az esetre, ha a Megbízó a Szerződés megszűnését követően a székhelyét nem helyezi át (12.9. pont);",
-            "az elektronikus úton megtett nyilatkozatok kézbesítési vélelme (14.3. pont);",
+            "az elektronikus úton megtett nyilatkozatok, köztük a felmondás, kézbesítési vélelme (12.11. és 14.3. pont);",
             "az azonnali hatályú felmondás 12.7. pont szerinti esetei.",
           ],
         },
@@ -541,7 +546,22 @@ export const aszfHu: LegalDocumentContent = {
         {
           kind: "p",
           text:
-            "12.11. A Szerződés megszüntetésével összefüggő jognyilatkozatokat a Felek egymásnak postai úton, tértivevényes levélben is megküldik. A Megbízott e küldeményeket a Megbízó cégjegyzék szerinti székhelyére, illetve vezető tisztségviselőjének cégjegyzék szerinti lakóhelyére küldi. A küldemény a feladástól számított **5. (ötödik) munkanapon kézbesítettnek minősül** akkor is, ha a címzett azt nem vette át, vagy az részére nem volt kézbesíthető.",
+            "12.11. **A megszüntetéssel összefüggő jognyilatkozatok közlése.** A Szerződés megszüntetésével összefüggő jognyilatkozatot, különösen a felmondást, a Felek egymással a 14.1. pont szerinti e-mail címre küldött, PDF formátumú elektronikus dokumentumban közlik.",
+        },
+        {
+          kind: "p",
+          text:
+            "12.11.1. A Megbízott jognyilatkozatát legalább fokozott biztonságú elektronikus aláírással és elektronikus időbélyegzővel, vagy az állam által biztosított eAláírással hitelesíti. A Megbízó jognyilatkozata így hitelesített elektronikus dokumentum, vagy a Megbízó képviselője által aláírt irat szkennelt példánya lehet, amelyet a Megbízó a Szerződésben megadott e-mail címéről küld meg.",
+        },
+        {
+          kind: "p",
+          text:
+            "12.11.2. Az e pont szerint megküldött jognyilatkozat a kiküldést követő **2. (második) munkanapon kézbesítettnek minősül**, függetlenül attól, hogy a címzett azt mikor nyitotta meg. Nem áll be a vélelem, ha a küldő Fél a kiküldést követően a címzett levelezőrendszerétől kézbesíthetetlenségről szóló értesítést kap. Ebben az esetben a küldő Fél a jognyilatkozatot postai úton, tértivevényes levélben, vagy a címzett hivatalos elektronikus elérhetőségére küldi meg.",
+        },
+        {
+          kind: "p",
+          text:
+            "12.11.3. A Felek a jognyilatkozatot postai úton, tértivevényes levélben is megküldhetik; erre nem kötelesek. A Megbízott a postai küldeményt a Megbízó vezető tisztségviselőjének cégjegyzék szerinti lakóhelyére küldi. A postai küldemény a feladástól számított 5. (ötödik) munkanapon kézbesítettnek minősül akkor is, ha a címzett azt nem vette át, vagy az részére nem volt kézbesíthető. Ha ugyanazt a jognyilatkozatot több úton is közölték, a hatályosulás napja a korábban beálló kézbesítés napja.",
         },
       ],
     },
@@ -570,7 +590,7 @@ export const aszfHu: LegalDocumentContent = {
         {
           kind: "p",
           text:
-            "14.1. A Felek közötti kapcsolattartás – a 12.11. pontban foglalt kivétellel – elektronikus úton, a Szerződésben megadott e-mail címeken történik. A Megbízó köteles biztosítani, hogy a megadott e-mail cím elektronikus levelek fogadására alkalmas legyen.",
+            "14.1. A Felek közötti kapcsolattartás, a Szerződés megszüntetésével összefüggő jognyilatkozatokat is ideértve, elektronikus úton, a Szerződésben megadott e-mail címeken történik; a megszüntetéssel összefüggő jognyilatkozat alakjára és kézbesítésére a 12.11. pont irányadó. Ahol a Szerződés vagy az ÁSZF írásbeliséget ír elő, a megadott e-mail címről küldött e-mail írásbelinek minősül, kivéve a 12.11. pont szerinti jognyilatkozatot. A Megbízó köteles biztosítani, hogy a megadott e-mail cím elektronikus levelek fogadására alkalmas legyen.",
         },
         {
           kind: "p",
@@ -580,7 +600,7 @@ export const aszfHu: LegalDocumentContent = {
         {
           kind: "p",
           text:
-            "14.3. Az e-mail útján megküldött értesítés **az elküldés napján kézbesítettnek minősül**, függetlenül attól, hogy a címzett azt mikor nyitotta meg. A kiküldés tényét és időpontját a 4.9. pont szerinti rendszerek naplója igazolja. Az elektronikus úton megküldött számla, értesítés és nyilatkozat a papíralapú irattal egyenértékű.",
+            "14.3. Az e-mail útján megküldött értesítés, a 12.11. pont szerinti jognyilatkozat kivételével, **az elküldés napján kézbesítettnek minősül**, függetlenül attól, hogy a címzett azt mikor nyitotta meg. A kiküldés tényét és időpontját a 4.9. pont szerinti rendszerek, illetve a Megbízott levelezőrendszerének naplója igazolja. Az elektronikus úton megküldött számla, értesítés és nyilatkozat a papíralapú irattal egyenértékű.",
         },
         {
           kind: "p",
@@ -658,7 +678,7 @@ export const aszfHu: LegalDocumentContent = {
         {
           kind: "p",
           text:
-            "16.8. Jelen ÁSZF 2026. január 1. napján lép hatályba, és a hatálybalépését követően megkötött szerződésekre, valamint – a 8. pont szerinti eljárás lefolytatása után – a már fennálló szerződésekre is alkalmazandó. A korábbi, 2018. január 10. napján hatályba lépett ÁSZF (1.0 verzió) a hatálybalépéssel egyidejűleg hatályát veszti.",
+            `16.8. Jelen ÁSZF (3.1 verzió) ${EFFECTIVE} napján lép hatályba, és a hatálybalépését követően megkötött szerződésekre alkalmazandó. A hatálybalépés előtt megkötött szerződésekre az ÁSZF 2026. január 1. napján hatályba lépett 3.0 verziója marad irányadó, amíg a Megbízó jelen ÁSZF-et kifejezetten el nem fogadja; a kifejezett elfogadás napjától jelen ÁSZF az adott szerződésre is alkalmazandó. A Megbízott a 3.0 verzió szövegét a honlapján változatlanul elérhetővé teszi.`,
         },
       ],
     },
@@ -670,7 +690,7 @@ export const aszfHu: LegalDocumentContent = {
         {
           kind: "p",
           text:
-            "Hatályos: 2026. január 1-től. A díjak nettó összegek, az általános forgalmi adót nem tartalmazzák.",
+            "Hatályos: 2026. január 1-től; a díjak az ÁSZF 3.1 verziójával nem változtak. A díjak nettó összegek, az általános forgalmi adót nem tartalmazzák.",
         },
         { kind: "h3", text: "Székhelyszolgáltatás" },
         {
@@ -751,5 +771,5 @@ export const aszfHu: LegalDocumentContent = {
       ],
     },
   ],
-  closing: ["Budapest, 2026. január 1.", "E-Marketplace Szolgáltató Kft."],
+  closing: [`Budapest, ${EFFECTIVE}`, "E-Marketplace Szolgáltató Kft."],
 };

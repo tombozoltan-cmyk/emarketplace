@@ -120,6 +120,8 @@ export function LanguageSelector() {
                     "/en/contact": { en: "/en/contact", hu: "/kapcsolat" },
                     "/aszf": { en: "/en/terms", hu: "/aszf" },
                     "/en/terms": { en: "/en/terms", hu: "/aszf" },
+                    "/aszf/3.0": { en: "/en/terms/3.0", hu: "/aszf/3.0" },
+                    "/en/terms/3.0": { en: "/en/terms/3.0", hu: "/aszf/3.0" },
                     "/adatvedelem": { en: "/en/privacy", hu: "/adatvedelem" },
                     "/en/privacy": { en: "/en/privacy", hu: "/adatvedelem" },
                   };

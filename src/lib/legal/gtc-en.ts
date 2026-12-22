@@ -1,9 +1,15 @@
+import { legalDateText, TERMS_3_1_EFFECTIVE_FROM } from "./registry.ts";
 import type { LegalDocumentContent } from "./types";
 
+/** The date GTC 3.1 enter into force, as written in the text ("N Month YYYY"): from the single constant in `registry.ts`. */
+const EFFECTIVE = legalDateText(TERMS_3_1_EFFECTIVE_FROM, "en");
+
 /**
- * GTC 3.0 – effective from 1 January 2026.
- * Mirrors `aszf-hu.ts` section by section; the PDF is served from
- * `public/legal/gtc-v3.0-2026-01-01-en.pdf`.
+ * GTC 3.1 – the date it takes effect is in `registry.ts` (one place only). The 3.0 text lives unchanged in
+ * `gtc-en-v3.0.ts` (archive page: /en/terms/3.0). 3.1 differs from 3.0 in Clauses 3.3, 12.11 (12.11.1-12.11.3),
+ * 14.1, 14.3 and 16.8, in the fee schedule heading and in the closing date. The date it enters into force
+ * (16.8, closing date) comes from the constant in `registry.ts`. There is no published PDF for 3.1 yet.
+ * Mirrors `aszf-hu.ts` section by section.
  */
 export const gtcEn: LegalDocumentContent = {
   language: "en",
@@ -123,7 +129,7 @@ export const gtcEn: LegalDocumentContent = {
             "the right to amend the GTC unilaterally (Clause 8);",
             "the limitation of the Agent’s liability for damages (Clause 10);",
             "the contractual penalty stipulated for the case where the Principal does not move its registered office after the Contract has terminated (Clause 12.9);",
-            "the presumption of delivery applying to declarations made by electronic means (Clause 14.3);",
+            "the presumption of delivery applying to declarations made by electronic means, including a notice of termination (Clauses 12.11 and 14.3);",
             "the cases of termination with immediate effect under Clause 12.7.",
           ],
         },
@@ -542,7 +548,22 @@ export const gtcEn: LegalDocumentContent = {
         {
           kind: "p",
           text:
-            "12.11. The Parties also send each other the legal declarations relating to the termination of the Contract by post, by registered letter with acknowledgement of receipt. The Agent sends such items to the Principal’s registered office as shown in the company register, and to the residence of its executive officer as shown in the company register. The item is **deemed delivered on the 5th (fifth) business day after posting** even if the addressee did not collect it or it could not be delivered to the addressee.",
+            "12.11. **Communication of declarations relating to termination.** The Parties communicate any legal declaration relating to the termination of the Contract, in particular a notice of termination, to each other in an electronic document in PDF format sent to the e-mail address under Clause 14.1.",
+        },
+        {
+          kind: "p",
+          text:
+            "12.11.1. The Agent authenticates its declaration with at least an advanced electronic signature and an electronic time stamp, or with the state-provided eAláírás signature. The Principal’s declaration may be an electronic document authenticated in this way, or a scanned copy of a document signed by the Principal’s representative, sent from the e-mail address given by the Principal in the Contract.",
+        },
+        {
+          kind: "p",
+          text:
+            "12.11.2. A declaration sent under this Clause is **deemed delivered on the 2nd (second) business day after dispatch**, irrespective of when the addressee opened it. The presumption does not apply if, after dispatch, the sending Party receives a notice of non-delivery from the addressee’s mail system. In that case the sending Party sends the declaration by registered letter with acknowledgement of receipt, or to the addressee’s official electronic address.",
+        },
+        {
+          kind: "p",
+          text:
+            "12.11.3. The Parties may, but are not required to, also send the declaration by registered letter with acknowledgement of receipt. The Agent sends such an item to the residence of the Principal’s executive officer as shown in the company register. The postal item is deemed delivered on the 5th (fifth) business day after posting even if the addressee did not collect it or it could not be delivered to the addressee. Where the same declaration has been communicated by more than one means, it takes effect on the earliest date of deemed delivery.",
         },
       ],
     },
@@ -571,7 +592,7 @@ export const gtcEn: LegalDocumentContent = {
         {
           kind: "p",
           text:
-            "14.1. Contact between the Parties takes place – with the exception set out in Clause 12.11 – by electronic means, at the e-mail addresses given in the Contract. The Principal is required to ensure that the e-mail address given is capable of receiving electronic mail.",
+            "14.1. Contact between the Parties, including legal declarations relating to the termination of the Contract, takes place by electronic means, at the e-mail addresses given in the Contract; the form and delivery of declarations relating to termination are governed by Clause 12.11. Where the Contract or these GTC require written form, an e-mail sent from the e-mail address given qualifies as written, except for a declaration under Clause 12.11. The Principal is required to ensure that the e-mail address given is capable of receiving electronic mail.",
         },
         {
           kind: "p",
@@ -581,7 +602,7 @@ export const gtcEn: LegalDocumentContent = {
         {
           kind: "p",
           text:
-            "14.3. A notice sent by e-mail is **deemed delivered on the day of dispatch**, irrespective of when the addressee opened it. The fact and time of dispatch are evidenced by the logs of the systems referred to in Clause 4.9. An invoice, notice or declaration sent by electronic means is equivalent to a paper-based document.",
+            "14.3. A notice sent by e-mail, other than a declaration under Clause 12.11, is **deemed delivered on the day of dispatch**, irrespective of when the addressee opened it. The fact and time of dispatch are evidenced by the logs of the systems referred to in Clause 4.9 or of the Agent’s mail system. An invoice, notice or declaration sent by electronic means is equivalent to a paper-based document.",
         },
         {
           kind: "p",
@@ -659,7 +680,7 @@ export const gtcEn: LegalDocumentContent = {
         {
           kind: "p",
           text:
-            "16.8. These GTC enter into force on 1 January 2026 and apply to contracts concluded after their entry into force, as well as – following the procedure set out in Clause 8 – to contracts already in existence. The previous GTC, which entered into force on 10 January 2018 (version 1.0), cease to have effect simultaneously with this entry into force.",
+            `16.8. These GTC (version 3.1) enter into force on ${EFFECTIVE} and apply to contracts concluded after their entry into force. Contracts concluded before that date remain governed by version 3.0 of the GTC, which entered into force on 1 January 2026, until the Principal expressly accepts these GTC; from the date of such express acceptance, these GTC also apply to the contract concerned. The Agent keeps the text of version 3.0 available on its website without change.`,
         },
       ],
     },
@@ -670,7 +691,7 @@ export const gtcEn: LegalDocumentContent = {
       blocks: [
         {
           kind: "p",
-          text: "Effective from 1 January 2026. The fees are net amounts and do not include value added tax.",
+          text: "Effective from 1 January 2026; the fees are unchanged in version 3.1 of the GTC. The fees are net amounts and do not include value added tax.",
         },
         { kind: "h3", text: "Registered office service" },
         {
@@ -751,5 +772,5 @@ export const gtcEn: LegalDocumentContent = {
       ],
     },
   ],
-  closing: ["Budapest, 1 January 2026", "E-Marketplace Szolgáltató Kft."],
+  closing: [`Budapest, ${EFFECTIVE}`, "E-Marketplace Szolgáltató Kft."],
 };
