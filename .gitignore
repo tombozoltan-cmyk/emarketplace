@@ -58,8 +58,8 @@ next-env.d.ts
 
 # Claude Code helyi beállításai - a repó NYILVÁNOS, ezért a munkamenet-szabályok,
 # a hookok és az MCP-beállítás nem kerülnek bele (gazda-döntés, 2026-12-22).
-/CLAUDE.md
-/CLAUDE.local.md
-/.claude/
-/.mcp.json
+CLAUDE.md
+CLAUDE.local.md
+.claude/
+.mcp.json
 /.ignore
